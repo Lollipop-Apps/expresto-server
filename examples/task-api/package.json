@@ -1,0 +1,23 @@
+{
+  "name": "expresto-example-task-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reference example app for expresto-server: controllers, auth (JWT + Basic), ops, scheduler, plugin, WebSocket.",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "expresto-server": "^1.1.0-beta.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "socket.io-client": "^4.8.3",
+    "typescript": "^5.7.0"
+  }
+}
