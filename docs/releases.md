@@ -1,3 +1,10 @@
+---
+title: Release plan
+description: Version-to-package mapping and release gates. Read when deciding what is in which release.
+group: Releases
+order: 10
+full: false
+---
 # Releases
 
 This document tracks the planned feature scope per version for expresto-server.

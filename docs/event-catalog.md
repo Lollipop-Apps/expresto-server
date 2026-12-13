@@ -1,3 +1,10 @@
+---
+title: Event catalog
+description: All built-in event types and their payloads. Read when subscribing to framework events.
+group: Reference
+order: 20
+full: true
+---
 
 
 # Expresto Event Catalog

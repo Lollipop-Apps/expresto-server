@@ -1,3 +1,10 @@
+---
+title: Routing
+description: How controller files map to URL paths and how the route registry resolves them. Read when a route 404s or path naming is unclear.
+group: Core Concepts
+order: 50
+full: true
+---
 # Route Registry
 
 The Route Registry keeps track of all registered HTTP routes across all loaded controllers. It is responsible for:

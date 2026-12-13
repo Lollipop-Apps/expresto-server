@@ -1,3 +1,10 @@
+---
+title: README
+description: Project entry point - what expresto-server is, install, 20-line quickstart, feature list, docs map. Read first.
+group: Getting Started
+order: 10
+full: true
+---
 # expresto-server
 
 expresto-server is an Express-based framework for secured, observable APIs with
@@ -57,6 +64,26 @@ For a complete, runnable reference (controllers, JWT/Basic auth, scheduler
 jobs, a plugin, WebSocket relay, ops endpoints), see the example app in
 [`examples/task-api`](examples/task-api/README.md). It consumes the published
 package only and is exercised by the repository's release-gate tests.
+
+## AI-agent-ready docs
+
+The documentation is built so coding agents (Claude Code, Codex, Cursor,
+Copilot…) can consume it directly instead of hallucinating an API:
+
+- [`llms.txt`](llms.txt) — curated index: every doc page with a "when to read
+  this" description, following the [llms.txt](https://llmstxt.org) convention
+- [`llms-full.txt`](llms-full.txt) — all app-relevant docs as a single file
+  (~100 KB), ideal for one context load
+- Both files ship **inside the npm package**
+  (`node_modules/expresto-server/llms.txt`), so your agent finds them locally
+- [`AGENTS.md`](AGENTS.md) and
+  [`examples/task-api/AGENTS.md`](examples/task-api/AGENTS.md) — drop-in
+  instructions for agents working on the framework vs. on an app
+- Every doc page carries frontmatter (title, description, reading order) and
+  is verified by CI, so the index can never drift from the docs
+
+Typical prompt: *"Read llms-full.txt from expresto-server, then build me a
+tasks API with JWT auth following examples/task-api."*
 
 ## Cluster Runtime
 

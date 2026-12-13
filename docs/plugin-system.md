@@ -1,3 +1,10 @@
+---
+title: Plugin system
+description: Writing plugins - setup function, context surface (events, services, controllers, config), cleanup, load order. Read before writing or debugging plugins.
+group: Features
+order: 50
+full: true
+---
 # Plugin System
 
 ## Status

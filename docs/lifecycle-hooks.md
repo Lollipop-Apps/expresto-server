@@ -1,3 +1,10 @@
+---
+title: Lifecycle hooks
+description: Hook enum, emission points, HookContext contents. Read together with startup-sequence when boot timing matters.
+group: Reference
+order: 30
+full: true
+---
 # Lifecycle Hooks
 
 expresto-server uses a small hook pipeline around `createServer()` and graceful

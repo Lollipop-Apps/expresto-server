@@ -1,3 +1,10 @@
+---
+title: Versioning policy
+description: Semver rules, support windows, deprecation process. Read when evaluating upgrade safety.
+group: Reference
+order: 50
+full: false
+---
 
 
 # Expresto Versioning Policy

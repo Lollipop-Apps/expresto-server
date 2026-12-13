@@ -1,0 +1,67 @@
+# expresto-server
+
+> Node.js/TypeScript middleware framework: file-based controllers with JWT/Basic auth, EventBus, lifecycle hooks, service registry, plugin system, cron scheduler, Socket.IO WebSocket, ops endpoints. Bootstrap via `createServer()`; the framework never calls `listen()` for you.
+
+- Package version: 1.1.0-beta.1 (see docs/releases.md for the release plan)
+- Install: `npm install expresto-server`
+- Requires: Node.js >= 18, TypeScript recommended
+- Runnable reference app: [examples/task-api](examples/task-api/README.md)
+- Full docs in one file: [llms-full.txt](llms-full.txt) — every app-relevant page concatenated, ideal for a single context load
+- Working on the framework repo itself: start with [AGENTS.md](AGENTS.md) and [docs/agent-guidelines.md](docs/agent-guidelines.md)
+
+## Documentation
+
+### Getting Started
+
+- [README](README.md): Project entry point - what expresto-server is, install, 20-line quickstart, feature list, docs map. Read first.
+- [Example app: task-api](examples/task-api/README.md): Runnable reference app using only the published package - controllers, JWT/Basic auth, plugin, scheduler job, WebSocket relay, ops. Copy its structure for new apps; run npm run smoke to verify.
+
+### Core Concepts
+
+- [Architecture overview](docs/architecture-overview.md): How createServer() assembles the runtime and which components exist. Read before non-trivial design decisions.
+- [Startup sequence](docs/startup-sequence.md): Exact ordering of plugin load, INITIALIZE/STARTUP hooks, controller mounting and listen. Read when code must run at a specific boot stage (hook listeners registered after createServer() are too late).
+- [Configuration](docs/configuration.md): Every middleware.config.json key, defaults, PORT/HOST env overrides, and the JSON schema. Read for any config question.
+- [Controllers](docs/controllers.md): File-based controller contract - route, handlers, per-route auth (none/jwt/basic), validation, and the module export shape rule (export default for ESM, export = for compiled CommonJS).
+- [Routing](docs/routing.md): How controller files map to URL paths and how the route registry resolves them. Read when a route 404s or path naming is unclear.
+- [Request lifecycle](docs/request-lifecycle.md): Middleware pipeline order per request (helmet, cors, rate limit, auth, controller, error handling). Read when middleware interaction or auth ordering matters.
+- [Security and auth](docs/security.md): JWT and Basic auth configuration, role checks, ops endpoint protection, secret handling. Read for anything touching auth.
+
+### Features
+
+- [Service registry](docs/service-registry.md): Registering app services on the runtime, lookup from controllers/plugins, and shutdown() lifecycle. Read when adding stateful resources (connections, stores, caches).
+- [Event system](docs/event-system.md): EventBus API - publish, subscribe, createEventPayload, plugin subscriptions. Read for any cross-module communication.
+- [Scheduler](docs/scheduler.md): Cron jobs via config - job modules, options, run modes, export = rule for CommonJS jobs. Read when adding scheduled work.
+- [WebSocket](docs/websocket.md): Socket.IO setup - handshake auth (JWT), getSocketServer(), relaying EventBus events to sockets. Read before touching realtime features.
+- [Plugin system](docs/plugin-system.md): Writing plugins - setup function, context surface (events, services, controllers, config), cleanup, load order. Read before writing or debugging plugins.
+
+### Operations
+
+- [Metrics](docs/metrics.md): Built-in metrics endpoint and exposure format. Read for monitoring integration.
+- [Clustering](docs/clustering.md): Cluster mode config and constraints (what works clustered, what does not). Read before deploying multi-process.
+
+### Reference
+
+- [Public API surface](docs/public-api.md): The complete list of supported package exports for v1.x. Anything not here is internal. Check before importing from expresto-server.
+- [Event catalog](docs/event-catalog.md): All built-in event types and their payloads. Read when subscribing to framework events.
+- [Lifecycle hooks](docs/lifecycle-hooks.md): Hook enum, emission points, HookContext contents. Read together with startup-sequence when boot timing matters.
+- [Framework contracts](docs/framework-contracts.md): Guarantees the framework makes - error shapes, logging, types consumers may rely on. Read when writing code that must survive upgrades.
+- [Versioning policy](docs/versioning-policy.md): Semver rules, support windows, deprecation process. Read when evaluating upgrade safety.
+
+### Repository
+
+- [Internal components](docs/internal-components.md): What exists inside the package but is NOT public API, and why. Read only when debugging framework behavior; never import these.
+- [Agent guidelines (framework repo)](docs/agent-guidelines.md): Rules for coding agents changing the framework itself - architecture, testing, docs duties. Read before editing this repository.
+- [Design decisions (ADR log)](docs/design-decisions.md): Architecture Decision Records with context and consequences. Read when questioning why something is built the way it is.
+- [Roadmap](docs/roadmap.md): Release-readiness packages, execution order, branch workflow for agents. Read before planning framework work.
+
+### Releases
+
+- [Release plan](docs/releases.md): Version-to-package mapping and release gates. Read when deciding what is in which release.
+- [Release notes 1.0.0-beta.1](docs/release-notes/1.0.0-beta.1.md): Changes shipped in this prerelease or release.
+- [Release notes 1.0.0-beta](docs/release-notes/1.0.0-beta.md): Changes shipped in this prerelease or release.
+- [Release notes 1.1.0-beta.1](docs/release-notes/1.1.0-beta.1.md): Changes shipped in this prerelease or release.
+- [Release notes 1.1.0-beta](docs/release-notes/1.1.0-beta.md): Changes shipped in this prerelease or release.
+
+## Optional (MCP, etc.)
+
+- None. All supported surface is documented in the pages above.

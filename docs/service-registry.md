@@ -1,3 +1,10 @@
+---
+title: Service registry
+description: Registering app services on the runtime, lookup from controllers/plugins, and shutdown() lifecycle. Read when adding stateful resources (connections, stores, caches).
+group: Features
+order: 10
+full: true
+---
 # Service Registry
 
 The ServiceRegistry is the shared runtime store for infrastructure services

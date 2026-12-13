@@ -1,3 +1,10 @@
+---
+title: Controllers
+description: File-based controller contract - route, handlers, per-route auth (none/jwt/basic), validation, and the module export shape rule (export default for ESM, export = for compiled CommonJS).
+group: Core Concepts
+order: 40
+full: true
+---
 # Controllers
 
 The stable v1 controller contract in expresto-server is a default export with a

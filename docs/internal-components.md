@@ -1,3 +1,10 @@
+---
+title: Internal components
+description: What exists inside the package but is NOT public API, and why. Read only when debugging framework behavior; never import these.
+group: Repository
+order: 10
+full: false
+---
 
 
 # Expresto Internal Components
