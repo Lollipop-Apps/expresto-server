@@ -23,6 +23,21 @@ export default {
 };
 ```
 
+## Module Export Shape
+
+The loader reads the `default` export of each imported controller module.
+
+- Native ESM / on-the-fly TS (e.g. `tsx`, Node type-stripping): use
+  `export default { route, handlers }` as shown above.
+- TypeScript compiled to CommonJS (`"module": "commonjs"`): use
+  `export = { route, handlers }` instead. `export default` compiles to
+  `exports.default = ...` there, which the loader would see as a
+  double-wrapped object, and the controller is rejected.
+
+The same rule applies to plugin modules (`docs/plugin-system.md`) and
+scheduler job modules (`docs/scheduler.md`): under compiled CommonJS,
+`export =` is the supported shape.
+
 ## Handler Fields
 
 Each entry in `handlers` supports:
