@@ -34,11 +34,11 @@ Use a consistent namespace to avoid collisions.
 Framework events should use this base shape:
 
 ```ts
-{
+type EventPayload = {
   ts: string;
   source?: string;
   context?: object;
-}
+};
 ```
 
 In Expresto internals, event-specific fields are currently also kept at top-level
@@ -185,7 +185,7 @@ If a listener throws or rejects, the EventBus forwards the error to:
 
 Payload:
 
-```ts
+```text
 {
   event: string;
   error: unknown;

@@ -69,7 +69,7 @@ Each worker:
 - runs the normal `createServer()` bootstrap
 - listens on the configured shared TCP port
 - serves HTTP requests, ops endpoints, and metrics
-- exposes cluster metadata via `app.locals.cluster` and `GET /__health`
+- exposes cluster metadata via `app.locals.cluster` and `GET ${contextRoot}/__health`
 
 ## Scheduler Behavior
 
@@ -91,7 +91,8 @@ service for the local cluster model.
 
 Ops endpoints stay worker-local by design.
 
-`GET /__health` now includes:
+`GET ${contextRoot}/__health` (ops endpoints mount under
+`contextRoot`, e.g. `/api/__health`) now includes:
 
 - `pid`
 - `cluster.configured`

@@ -38,10 +38,16 @@ Authentication is configured under `auth` in the main config file.
 Rules enforced at startup:
 
 - `auth.jwt.enabled: true` requires a non-empty `auth.jwt.secret`
-- placeholder JWT secrets such as `default_secret` and `change-me` are rejected
+- the placeholder JWT secrets `default_secret` and `change-me` are rejected
+  (exact match — pick any other value; the check is not a heuristic)
 - `auth.basic.enabled: true` requires at least one configured Basic Auth user
 
 If these checks fail, server startup is aborted.
+
+Note: the framework only verifies tokens; it never signs them.
+`auth.jwt.expiresIn` is therefore not enforced by the runtime — it is a
+convention value your application code is expected to pass to the exported
+`signToken` helper when it issues tokens itself.
 
 ---
 
@@ -93,8 +99,10 @@ This keeps existing middleware and controller conventions working.
 
 ## Security Hooks and Events
 
-After authentication succeeds, expresto-server runs the `LifecycleHook.SECURITY`
-pipeline so applications can apply additional authorization checks.
+The `LifecycleHook.SECURITY` pipeline runs for every matched request inside
+the security middleware — after authentication on secure routes, and directly
+on public routes — so applications can apply additional authorization checks
+regardless of the route's security mode.
 
 The framework emits:
 
@@ -107,7 +115,9 @@ or denied.
 
 ## Ops Endpoints in Production
 
-Ops endpoints are intentionally treated as sensitive in production.
+Ops endpoints are intentionally treated as sensitive in production. They are
+enabled by default (`ops.enabled` defaults to `true`) and unprotected by
+default (`ops.secure` defaults to `none`).
 
 When `NODE_ENV=production`, startup fails unless you choose one of these
 options:

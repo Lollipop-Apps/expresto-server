@@ -42,11 +42,14 @@ Each component has a clearly defined responsibility.
 Location:
 
 ```
-src/core/router
+src/lib/controller-loader.ts
+src/lib/routing/route-registry.ts
 ```
 
-The router is responsible for mapping incoming HTTP requests to controller
-methods.
+Controller loading and route registration are responsible for mapping incoming
+HTTP requests to controller handlers. `ControllerLoader` scans the configured
+`controllersPath`, mounts handlers on an Express router under `contextRoot`,
+and registers each route in the shared `RouteRegistry`.
 
 Responsibilities:
 
@@ -83,13 +86,16 @@ The HookManager controls the execution of lifecycle hooks.
 
 Hooks are the primary extension mechanism of the framework.
 
-Typical hooks include:
+The implemented `LifecycleHook` enum (`src/lib/hooks.ts`) is:
 
 ```
 INITIALIZE
-BEFORE_STARTUP
-AFTER_STARTUP
-BEFORE_SHUTDOWN
+STARTUP
+PRE_INIT
+CUSTOM_MIDDLEWARE
+POST_INIT
+SHUTDOWN
+SECURITY
 ```
 
 Responsibilities:
@@ -101,7 +107,7 @@ Responsibilities:
 Example:
 
 ```
-hookManager.on('INITIALIZE', async ctx => {
+hookManager.on(LifecycleHook.INITIALIZE, async ctx => {
   // initialize infrastructure
 })
 ```
@@ -148,7 +154,7 @@ eventBus.emit('expresto-server.websocket.connected', payload)
 Location:
 
 ```
-src/services/service-registry.ts
+src/lib/services/service-registry.ts
 ```
 
 The ServiceRegistry manages infrastructure services used by the framework.
@@ -281,10 +287,22 @@ Typical responsibilities:
 
 Security logic can be extended using hooks and controller metadata.
 
-Example:
+Example (handler metadata, see `docs/controllers.md`):
 
-```
-@RequireRole('admin')
+```ts
+import type { ControllerDefinition } from 'expresto-server';
+
+const adminController: ControllerDefinition = {
+  route: '/admin',
+  handlers: [
+    {
+      method: 'get',
+      path: '/',
+      secure: 'jwt', // 'basic' | 'jwt' | true | false
+      handler: (_req, res) => res.json({ ok: true }),
+    },
+  ],
+};
 ```
 
 Security events may be emitted via the EventBus.

@@ -31,7 +31,10 @@ Each entry in `handlers` supports:
 - `path`: route path inside the controller route
 - `secure`: `false`, `true`, `'jwt'`, or `'basic'`
 - `handler`: Express-compatible request handler
-- `middlewares`: optional array of additional middleware handlers
+- `middlewares`: optional array of additional middleware handlers. They run
+  inside the route chain **before** the security middleware (and therefore
+  before authentication and the `SECURITY` hook pipeline) — do not rely on
+  `req.user` being present in them.
 
 The final route path is built from:
 

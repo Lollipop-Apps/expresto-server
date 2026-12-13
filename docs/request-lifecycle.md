@@ -103,11 +103,10 @@ Tasks performed:
 - parameter extraction
 - request context creation
 
-The request context typically contains:
+The request context contains:
 
 ```
 {
-  requestId,
   logger,
   services,
   config,
@@ -116,13 +115,17 @@ The request context typically contains:
 ```
 
 This context object allows controllers to access framework services
-without relying on global state.
+without relying on global state. There is no framework-generated request id:
+if the client sends an `x-request-id` header, the error handler echoes it
+into error payloads; otherwise the field stays empty.
 
 ---
 
 # Step 4 — Security Hooks
 
-Before executing the controller logic, security hooks may run.
+Before executing the controller logic, the `SecurityProvider` authenticates
+and then the `LifecycleHook.SECURITY` hook pipeline runs (it runs for every
+matched route, including public ones).
 
 Typical responsibilities:
 
@@ -130,13 +133,15 @@ Typical responsibilities:
 - authorization
 - request validation
 
-Authentication sources may include:
+HTTP authentication sources:
 
 ```
-Authorization header
-query.token
-cookies
+Authorization: Bearer <jwt>
+Authorization: Basic <base64>
 ```
+
+(WebSocket handshakes additionally support `handshake.auth.token` and
+`query.token`; cookies are not an authentication source anywhere.)
 
 Example flow:
 
@@ -146,9 +151,11 @@ extract user
 attach user to request context
 ```
 
-If authorization fails:
+Failure status codes:
 
-→ HTTP `403 Forbidden`
+- missing or invalid credentials → `401 Unauthorized`
+- rejection by a `SECURITY` hook → `403 Forbidden`
+- security mode required but not configured (fail-closed) → `503`
 
 ---
 
@@ -198,13 +205,12 @@ This keeps infrastructure concerns separate from controller code.
 # Step 7 — Event Emission (Optional)
 
 During request processing, modules may emit events through the EventBus.
-
-Example:
+Framework events follow the catalog in [event-catalog.md](./event-catalog.md),
+for example:
 
 ```
-eventBus.emit("expresto-server.ops.request", {
-  endpoint: "/users/42",
-  method: "GET"
+eventBus.emit("expresto-server.ops.health_read", {
+  endpoint: "/__health"
 })
 ```
 

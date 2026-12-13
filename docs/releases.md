@@ -149,6 +149,7 @@ Release notes:
 Roadmap scope:
 
 - completed Package 2 from [roadmap.md](./roadmap.md)
+- completed Package 3 from [roadmap.md](./roadmap.md) (supported plugin system)
 
 Included feature set:
 
@@ -158,11 +159,14 @@ Included feature set:
 - documented cluster shutdown and worker restart behavior
 - worker-local ops and metrics output with explicit cluster metadata
 - automated integration coverage for clustered startup and restart flow
+- supported plugin system: `plugins` configuration, ordered plugin loading
+  before `LifecycleHook.INITIALIZE`, stable plugin context, and rollback of
+  plugin services, hooks, event subscriptions, and controller registrations
+  on setup failure (see [plugin-system.md](./plugin-system.md))
 
 Explicitly not included:
 
 - stable example project requirement for release promotion
-- plugin loading and plugin configuration
 - clustered WebSocket deployments
 
 Release gate:
@@ -202,24 +206,23 @@ Stable release gate:
 
 Status: tentative
 
-Goal: add the first supported plugin release without breaking v1.
+Goal: close the last stable-release gate item (Package 1) and harden the
+plugin system that shipped in `1.1.0-beta`.
 
 Roadmap scope:
 
-- Package 3 from [roadmap.md](./roadmap.md)
+- Package 1 (stable example project) from [roadmap.md](./roadmap.md)
 - example project refresh for the new stable feature set
 
 Planned feature set:
 
-- minimal supported plugin system
-- `plugins` configuration support
-- documented plugin load order and failure behavior
-- stable plugin context based on supported public APIs
-- plugin-focused SemVer guarantees and docs
+- stable example project demonstrating the full supported feature set,
+  including plugin loading and lifecycle integration
+- plugin system refinements driven by real-world usage (additive only,
+  within the v1 compatibility rules of `docs/versioning-policy.md`)
 
 Stable release gate:
 
-- plugin APIs are exported and documented
 - example project demonstrates plugin loading and lifecycle integration
 - existing v1 app contracts remain backwards compatible
 
@@ -272,10 +275,10 @@ Stable release gate:
 - `1.0.0-beta`: initial beta-foundation release
 - `1.0.0-beta.1`: beta foundation plus completed Package 4
 - `1.0.0`: `1.0.0-beta.1` plus Package 1
-- `1.1.0-beta`: prerelease carrying completed Package 2
-- `1.1.0`: stable release target for Package 2
-- `1.2.0`: Package 3 plus example refresh
+- `1.1.0-beta`: prerelease carrying completed Package 2 and Package 3
+- `1.1.0`: stable release target for Packages 2 and 3
+- `1.2.0`: Package 1 example project plus example refresh
 - `1.3.0`: Package 5 plus example refresh
 - `1.4.0`: Package 6 plus example refresh
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-12-13_

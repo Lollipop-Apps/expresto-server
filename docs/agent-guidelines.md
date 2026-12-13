@@ -35,22 +35,20 @@ The project follows a strict structure.
 src/
   core/
   lib/
-  services/
-  hooks/
+  jobs/
   types/
 
 docs/
-  architecture/
 
  tests/
 ```
 
 Rules:
 
-- `core` → framework runtime features
-- `lib` → reusable components
-- `services` → lifecycle-managed systems
-- `hooks` → lifecycle extensions
+- `core` → framework runtime features (ops endpoints)
+- `lib` → reusable components (controllers loading, hooks, events, services,
+  scheduler, security, websocket, clustering)
+- `jobs` → example scheduler jobs used by the default config
 - `types` → public type definitions
 
 Agents must NOT randomly introduce new top‑level folders.
@@ -198,15 +196,16 @@ Agents must ensure services shut down gracefully.
 
 # 7. Security System
 
-Authentication and authorization is implemented using hooks.
+Authentication and authorization is implemented by the `SecurityProvider`
+plus the lifecycle hook system.
 
-Hook pipeline:
+Authorization pipeline:
 
 ```
-beforeAuth
-afterAuth
-beforeAuthorize
-afterAuthorize
+SecurityProvider middleware (per secure route)
+  → authenticate (basic / jwt)
+  → LifecycleHook.SECURITY (runs for every matched route, including public ones)
+  → controller handler
 ```
 
 Authorization events may be emitted:
@@ -306,7 +305,7 @@ When code behavior changes:
 Agents must update documentation in:
 
 ```
-docs/architecture/
+docs/
 ```
 
 Relevant files include:

@@ -107,7 +107,9 @@ It returns:
 Plugin bootstrap note:
 
 - configured plugins load before `LifecycleHook.INITIALIZE`
-- plugin setup failures abort `createServer()` and trigger startup rollback
+- plugin setup failures abort `createServer()` and roll back every
+  registration made by already-loaded plugins (services, hooks, event
+  subscriptions, controller registrations) before rethrowing
 
 ### `runtime.getSocketServer()`
 
@@ -264,9 +266,16 @@ Stable `EventBus` methods:
 | Method                      | Purpose                                               |
 | --------------------------- | ----------------------------------------------------- |
 | `on(event, handler)`        | Subscribe to an event and get an unsubscribe function |
+| `once(event, handler)`      | Subscribe to the next emission only                   |
+| `onAny(handler)`            | Observe every emitted event                           |
+| `onNamespace(prefix, h)`    | Observe every event under a prefix (e.g. `scheduler.`) |
 | `off(event, handler)`       | Remove a previously registered handler                |
 | `emit(event, payload)`      | Fire-and-forget async emission                        |
 | `emitAsync(event, payload)` | Emit and await all handlers                           |
+
+A listener that throws produces an `expresto-server.eventbus.listener_error`
+event (see `EventBus.LISTENER_ERROR_EVENT` and
+[event-catalog.md](./event-catalog.md)).
 
 `createEventPayload(source, context)` builds the standard payload shape used by
 framework events.
@@ -274,7 +283,7 @@ framework events.
 Example:
 
 ```ts
-import { EventBus, createEventPayload } from 'expresto-server';
+import { EventBus, createEventPayload, type StandardEventPayload } from 'expresto-server';
 
 const eventBus = new EventBus({
   onUnhandledListenerError: ({ event, error }) => {
@@ -282,9 +291,12 @@ const eventBus = new EventBus({
   },
 });
 
-const unsubscribe = eventBus.on('example.audit.user_login', async payload => {
-  console.log(payload.source, payload.userId);
-});
+const unsubscribe = eventBus.on<StandardEventPayload<{ userId: string }>>(
+  'example.audit.user_login',
+  async payload => {
+    console.log(payload.source, payload.userId);
+  }
+);
 
 await eventBus.emitAsync(
   'example.audit.user_login',
