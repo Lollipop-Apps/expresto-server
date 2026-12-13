@@ -53,6 +53,11 @@ node ./node_modules/expresto-server/dist/index.js ./middleware.config.prod.json
 with config, logger, EventBus, hook manager, services, and a supported
 `getSocketServer()` accessor. It does not call `listen()` on its own.
 
+For a complete, runnable reference (controllers, JWT/Basic auth, scheduler
+jobs, a plugin, WebSocket relay, ops endpoints), see the example app in
+[`examples/task-api`](examples/task-api/README.md). It consumes the published
+package only and is exercised by the repository's release-gate tests.
+
 ## Cluster Runtime
 
 When `cluster.enabled` is set, the bundled CLI bootstrap (`dist/index.js`) runs

@@ -137,7 +137,7 @@ Stable release gate:
 
 ## 1.1.0-beta
 
-Status: current public prerelease
+Status: published prerelease (superseded in-tree by `1.1.0-beta.1`)
 
 Goal: publish the clustered runtime preview for broader operational and
 integration testing before the stable minor release.
@@ -174,6 +174,41 @@ Release gate:
 - `npm test` and `npm run coverage` are green
 - clustered runtime bootstrap is covered by automated integration tests
 - supported cluster documentation is aligned with the implementation
+
+## 1.1.0-beta.1
+
+Status: staged in-tree, pending npm publish
+
+Goal: publish the tree that resulted from the Package 3 merge and the
+post-merge review, plus the Package 1 example app, as the next installable
+prerelease. The original `1.1.0-beta` npm artifact predates the plugin system,
+so the plugin-capable surface was never installable from the registry.
+
+Included feature set:
+
+- everything from `1.1.0-beta`
+- supported plugin system (Package 3, previously only on the `1.1.0-beta`
+  line in git): `plugins` config, ordered loading before
+  `LifecycleHook.INITIALIZE`, rollback on failure
+- example app `examples/task-api` (Package 1) demonstrating controllers,
+  JWT/Basic auth, ops, scheduler jobs, a plugin, and the WebSocket surface;
+  the release-gate test installs the packed package into the example and runs
+  its smoke script
+- JWT algorithm resolution parity between HTTP and WebSocket paths
+  (`resolveHmacAlg`; lowercase/unknown values behave identically on both)
+- schema support for the documented array form of `auth.basic.users`
+- bootable default config (`src/controllers/ping.controller.ts`), config
+  singleton init in `createServer()`, `PORT`/`HOST` environment overrides,
+  quieter `ServiceRegistry` shutdown for non-lifecycle entries
+- documentation alignment audit (release docs, startup sequence, event
+  catalog, auth semantics, module export shape for CommonJS consumers)
+
+Release gate:
+
+- full test suite, lint, and build green
+- example app smoke script green against the packed package
+- publish `1.1.0-beta.1` to npm so `examples/task-api` installs from the
+  registry as designed
 
 ## 1.1.0
 
@@ -276,6 +311,7 @@ Stable release gate:
 - `1.0.0-beta.1`: beta foundation plus completed Package 4
 - `1.0.0`: `1.0.0-beta.1` plus Package 1
 - `1.1.0-beta`: prerelease carrying completed Package 2 and Package 3
+- `1.1.0-beta.1`: plugin-capable surface plus Package 1 example app (pending publish)
 - `1.1.0`: stable release target for Packages 2 and 3
 - `1.2.0`: Package 1 example project plus example refresh
 - `1.3.0`: Package 5 plus example refresh

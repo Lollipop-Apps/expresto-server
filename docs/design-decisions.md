@@ -427,6 +427,41 @@ Trade-offs:
 
 ---
 
+# ADR-010 — Example App Lives In-Repo; Database Facade Stays Separate
+
+## Context
+
+Package 1 of the roadmap requires a realistic example app that consumes the
+published `expresto-server` package only, and asks for an explicit decision on
+whether the planned database facade belongs in this repository or in a
+companion project.
+
+## Decision
+
+1. The example app lives in this repository under `examples/task-api` as a
+   standalone npm project (own `package.json`, no workspace linking). It
+   depends on the published `expresto-server` semver range only; repo-internal
+   imports are not allowed. The root test suite reproduces the published
+   surface with `npm pack` and runs the example's smoke script against it
+   (`tests/examples/example-app.test.ts`).
+2. The database facade remains a separate project (roadmap item 10). The
+   example demonstrates the service-registry integration point (a lifecycle
+   service with `shutdown()`) with an in-memory store instead, so no DB
+   dependency leaks into the framework's release gate.
+
+## Consequences
+
+- Every framework release that changes the supported surface must keep the
+  example green; the smoke script is the executable definition of "covers the
+  supported feature set".
+- Installing the example against an unpublished version is impossible by
+  design; CI therefore installs the packed tarball, which is byte-identical to
+  what npm would publish.
+- When the database facade ships as its own package, a follow-up example (or
+  an extension of `task-api`) should consume it the same published-only way.
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:

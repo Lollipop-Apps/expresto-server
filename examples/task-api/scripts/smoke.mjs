@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+/**
+ * End-to-end smoke check for the example app.
+ *
+ * Expects a running server (npm start) and exercises every supported feature
+ * the example demonstrates: public/JWT/Basic routes, the plugin controller,
+ * ops endpoints, and the authenticated WebSocket handshake.
+ *
+ * Env:
+ *   SMOKE_BASE_URL  default http://127.0.0.1:4000
+ * Exit code 0 and "SMOKE-OK" on success.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { io } from 'socket.io-client';
+import { signToken } from 'expresto-server';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const base = process.env.SMOKE_BASE_URL ?? 'http://127.0.0.1:4000';
+const config = JSON.parse(
+  readFileSync(path.resolve(here, '..', 'middleware.config.json'), 'utf8')
+);
+const jwtSecret = config.auth.jwt.secret;
+const token = await signToken({ sub: 'smoke-user' }, jwtSecret, 'HS512', '5m');
+
+let failures = 0;
+function check(name, ok, detail = '') {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`);
+  if (!ok) failures++;
+}
+
+async function waitReady(timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(`${base}/api/meta`);
+      if (res.ok) return true;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return false;
+}
+
+if (!(await waitReady())) {
+  console.error(`SMOKE-FAIL server not reachable at ${base}`);
+  process.exit(1);
+}
+
+// 1. public route
+{
+  const res = await fetch(`${base}/api/meta`);
+  const body = await res.json();
+  check('GET /api/meta public', res.status === 200 && body.name === 'expresto-example-task-api');
+}
+
+// 2. JWT route rejects anonymous access
+{
+  const res = await fetch(`${base}/api/tasks`);
+  check('GET /api/tasks without token -> 401', res.status === 401);
+}
+
+// 3. JWT CRUD flow
+let created;
+{
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  const list = await (await fetch(`${base}/api/tasks`, { headers })).json();
+  check('GET /api/tasks with JWT', Array.isArray(list.tasks));
+
+  const createdRes = await fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ title: 'write the docs' }),
+  });
+  created = (await createdRes.json()).task;
+  check('POST /api/tasks with JWT -> 201', createdRes.status === 201 && created?.id === 1);
+
+  const badRes = await fetch(`${base}/api/tasks`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+  });
+  check('POST /api/tasks invalid body -> 400', badRes.status === 400);
+
+  const done = await (
+    await fetch(`${base}/api/tasks/${created.id}/complete`, { method: 'POST', headers })
+  ).json();
+  check('POST complete flips done', done.task?.done === true);
+}
+
+// 4. Basic auth route
+{
+  const good = await fetch(
+    `${base}/api/admin/stats`,
+    { headers: { authorization: 'Basic ' + Buffer.from('admin:admin123').toString('base64') } }
+  );
+  const stats = await good.json();
+  check('GET /api/admin/stats with Basic', good.status === 200 && stats.total === 1);
+
+  const bad = await fetch(
+    `${base}/api/admin/stats`,
+    { headers: { authorization: 'Basic ' + Buffer.from('admin:wrong').toString('base64') } }
+  );
+  check('GET /api/admin/stats wrong creds -> 401', bad.status === 401);
+}
+
+// 5. plugin-provided route + recorded auth events
+{
+  const res = await fetch(`${base}/api/audit/recent`, {
+    headers: { authorization: `Bearer ${token}` },
+  });
+  const body = await res.json();
+  check(
+    'GET /api/audit/recent (plugin route) records decisions',
+    res.status === 200 && Array.isArray(body.entries) && body.entries.length > 0,
+    `${body.entries?.length ?? 0} entries`
+  );
+}
+
+// 6. ops endpoints
+{
+  const health = await fetch(`${base}/api/__health`);
+  check('GET /api/__health', health.status === 200);
+  const routes = await fetch(`${base}/api/__routes`);
+  check('GET /api/__routes', routes.status === 200);
+}
+
+// 7. WebSocket handshake (JWT required) + live event relay
+{
+  const socket = io(base, {
+    path: '/socket.io',
+    auth: { token },
+    transports: ['websocket'],
+    reconnection: false,
+  });
+  const received = [];
+  socket.on('task-api:hello', msg => received.push(['hello', msg]));
+  socket.on('task:created', msg => received.push(['created', msg]));
+
+  const connected = await new Promise(resolve => {
+    socket.on('connect', () => resolve(true));
+    socket.on('connect_error', () => resolve(false));
+    setTimeout(() => resolve(false), 5000);
+  });
+  check('WS connect with JWT', connected);
+
+  if (connected) {
+    await fetch(`${base}/api/tasks`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'relayed over ws' }),
+    });
+    const gotEvent = await new Promise(resolve => {
+      const deadline = Date.now() + 5000;
+      const t = setInterval(() => {
+        if (received.some(([k]) => k === 'created')) {
+          clearInterval(t);
+          resolve(true);
+        } else if (Date.now() > deadline) {
+          clearInterval(t);
+          resolve(false);
+        }
+      }, 100);
+    });
+    check('WS receives task:created relay', gotEvent);
+    check('WS got hello on connect', received.some(([k]) => k === 'hello'));
+  }
+  socket.close();
+
+  const anon = io(base, { path: '/socket.io', transports: ['websocket'], reconnection: false });
+  const anonRejected = await new Promise(resolve => {
+    anon.on('connect', () => resolve(false));
+    anon.on('connect_error', () => resolve(true));
+    setTimeout(() => resolve(false), 5000);
+  });
+  check('WS without token is rejected', anonRejected);
+  anon.close();
+}
+
+if (failures > 0) {
+  console.error(`SMOKE-FAIL ${failures} check(s) failed`);
+  process.exit(1);
+}
+console.log('SMOKE-OK');

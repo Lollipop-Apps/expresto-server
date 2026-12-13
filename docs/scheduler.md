@@ -56,6 +56,9 @@ const cleanupJob: SchedulerModule = {
 export default cleanupJob;
 ```
 
+Note: if your job is TypeScript compiled to CommonJS, use `export = cleanupJob`
+instead — see "Module Export Shape" in [controllers.md](./controllers.md).
+
 ## Runtime Behavior
 
 - Scheduler startup happens immediately after `LifecycleHook.STARTUP`.

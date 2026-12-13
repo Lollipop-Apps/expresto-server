@@ -1,0 +1,69 @@
+{
+  "port": 4000,
+  "host": "127.0.0.1",
+  "contextRoot": "/api",
+  "controllersPath": "./dist/controllers",
+  "log": {
+    "access": "./logs/access.log",
+    "application": "./logs/application.log",
+    "level": "INFO"
+  },
+  "auth": {
+    "jwt": {
+      "enabled": true,
+      "secret": "exampl…e-me",
+      "algorithm": "HS512",
+      "expiresIn": "1h"
+    },
+    "basic": {
+      "enabled": true,
+      "users": {
+        "admin": "admin123"
+      }
+    }
+  },
+  "cors": {
+    "enabled": true,
+    "options": {
+      "origin": "*"
+    }
+  },
+  "helmet": {
+    "enabled": true,
+    "options": {}
+  },
+  "metrics": {
+    "endpoint": "/__metrics"
+  },
+  "ops": {
+    "enabled": true,
+    "secure": "none"
+  },
+  "scheduler": {
+    "enabled": true,
+    "mode": "attached",
+    "jobs": {
+      "archive": {
+        "enabled": true,
+        "cron": "*/1 * * * *",
+        "module": "./dist/jobs/archive.job.js",
+        "options": {
+          "maxAgeMinutes": 30
+        }
+      }
+    }
+  },
+  "websocket": {
+    "enabled": true
+  },
+  "plugins": [
+    {
+      "name": "audit",
+      "module": "./dist/plugins/audit.plugin.js",
+      "enabled": true,
+      "options": {
+        "maxEntries": 50
+      }
+    }
+  ]
+}

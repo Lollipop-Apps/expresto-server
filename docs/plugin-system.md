@@ -109,6 +109,9 @@ const auditPlugin: ExprestoPlugin = async ctx => {
 export default auditPlugin;
 ```
 
+Note: if your plugin is TypeScript compiled to CommonJS, use `export = auditPlugin`
+instead — see "Module Export Shape" in [controllers.md](./controllers.md).
+
 Supported plugin context members:
 
 - `name`

@@ -64,20 +64,25 @@ including the supported WebSocket surface, and close the stable-release gate.
 
 Checklist:
 
-- [ ] Create a small example app that consumes the published `expresto-server@1.1.0-beta`
-      package only, not repo-internal imports.
-- [ ] Demonstrate the supported controller contract, auth, ops, scheduler, and
-      supported WebSocket setup.
-- [ ] Decide whether the database facade belongs inside this repository or as a
-      companion project; document the decision.
-- [ ] Add smoke checks for the example app startup path and basic requests.
-- [ ] Update README and docs to point new users to the example.
+- [x] Create a small example app that consumes the published
+      `expresto-server@^1.1.0-beta.1` package only, not repo-internal imports
+      (`examples/task-api`).
+- [x] Demonstrate the supported controller contract, auth, ops, scheduler,
+      plugin system, and supported WebSocket setup.
+- [x] Decide whether the database facade belongs inside this repository or as a
+      companion project; document the decision (ADR-010: separate project).
+- [x] Add smoke checks for the example app startup path and basic requests
+      (`examples/task-api/scripts/smoke.mjs`, run by
+      `tests/examples/example-app.test.ts`).
+- [x] Update README and docs to point new users to the example.
 
 Verification:
 
-- [ ] Example app runs from the published beta package surface
-- [ ] Docs reference the example as the canonical starting point
-- [ ] Integration guidance no longer depends on private repo structure
+- [x] Example app runs from the published beta package surface (CI installs
+      the `npm pack` tarball, byte-identical to the publish payload; requires
+      `1.1.0-beta.1` to be published to npm for plain `npm install` flows)
+- [x] Docs reference the example as the canonical starting point
+- [x] Integration guidance no longer depends on private repo structure
 
 ## Deferred Feature Packages (Post-1.0.0)
 
