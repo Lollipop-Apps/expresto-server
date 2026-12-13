@@ -4,52 +4,88 @@
   "title": "expresto-server Middleware Config",
   "type": "object",
   "additionalProperties": false,
-  "required": ["port", "contextRoot", "controllersPath", "log"],
+  "required": [
+    "port",
+    "contextRoot",
+    "controllersPath",
+    "log"
+  ],
   "properties": {
-    "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-    "host": { "type": "string" },
-    "contextRoot": { "type": "string", "pattern": "^/.*" },
-    "controllersPath": { "type": "string", "minLength": 1 },
-
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "host": {
+      "type": "string"
+    },
+    "contextRoot": {
+      "type": "string",
+      "pattern": "^/.*"
+    },
+    "controllersPath": {
+      "type": "string",
+      "minLength": 1
+    },
     "log": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["access", "application", "level"],
+      "required": [
+        "access",
+        "application",
+        "level"
+      ],
       "properties": {
-        "access": { "type": "string" },
-        "application": { "type": "string" },
-        "level": { "type": "string" },
-        "traceRequests": { "type": "boolean" }
+        "access": {
+          "type": "string"
+        },
+        "application": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "traceRequests": {
+          "type": "boolean"
+        }
       }
     },
-
     "cors": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "options": { "type": "object" }
+        "enabled": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "object"
+        }
       }
     },
-
     "helmet": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "options": { "type": "object" }
+        "enabled": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "object"
+        }
       }
     },
-
     "rateLimit": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "options": { "type": "object" }
+        "enabled": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "object"
+        }
       }
     },
-
     "auth": {
       "type": "object",
       "additionalProperties": false,
@@ -58,87 +94,176 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "enabled": { "type": "boolean" },
-            "secret": { "type": "string" },
-            "algorithm": { "type": "string", "enum": ["HS256", "HS384", "HS512"] },
-            "expiresIn": { "type": "string" }
+            "enabled": {
+              "type": "boolean"
+            },
+            "secret": {
+              "type": "string"
+            },
+            "algorithm": {
+              "type": "string",
+              "enum": [
+                "HS256",
+                "HS384",
+                "HS512"
+              ]
+            },
+            "expiresIn": {
+              "type": "string"
+            }
           }
         },
         "basic": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "enabled": { "type": "boolean" },
+            "enabled": {
+              "type": "boolean"
+            },
             "users": {
-              "type": "object",
-              "additionalProperties": { "type": "string" }
+              "oneOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "username",
+                      "password"
+                    ],
+                    "properties": {
+                      "username": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "password": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  }
+                }
+              ]
             }
           }
         }
       }
     },
-
     "cluster": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "workers": { "type": "integer", "minimum": 1 },
-        "respawn": { "type": "boolean" },
-        "maxRestarts": { "type": "integer", "minimum": 0 },
-        "workerShutdownTimeoutMs": { "type": "integer", "minimum": 1 }
+        "enabled": {
+          "type": "boolean"
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "respawn": {
+          "type": "boolean"
+        },
+        "maxRestarts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "workerShutdownTimeoutMs": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
-
     "metrics": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "endpoint": { "type": "string" }
+        "enabled": {
+          "type": "boolean"
+        },
+        "endpoint": {
+          "type": "string"
+        }
       }
     },
-
     "ops": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "secure": { "type": "string", "enum": ["none", "basic", "jwt"] }
+        "enabled": {
+          "type": "boolean"
+        },
+        "secure": {
+          "type": "string",
+          "enum": [
+            "none",
+            "basic",
+            "jwt"
+          ]
+        }
       }
     },
-
     "telemetry": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "serviceName": { "type": "string" }
+        "enabled": {
+          "type": "boolean"
+        },
+        "serviceName": {
+          "type": "string"
+        }
       }
     },
-
     "plugins": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["module"],
+        "required": [
+          "module"
+        ],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "module": { "type": "string", "minLength": 1 },
-          "enabled": { "type": "boolean" },
-          "options": { "type": "object" }
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "module": {
+            "type": "string",
+            "minLength": 1
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "object"
+          }
         }
       }
     },
-
     "scheduler": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean" },
-        "mode": { "type": "string", "enum": ["attached", "standalone"] },
-        "timezone": { "type": "string" },
+        "enabled": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "attached",
+            "standalone"
+          ]
+        },
+        "timezone": {
+          "type": "string"
+        },
         "jobs": {
           "type": "object",
           "patternProperties": {
@@ -146,43 +271,70 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "enabled": { "type": "boolean" },
-                "cron": { "type": "string" },
-                "module": { "type": "string" },
-                "timezone": { "type": "string" },
-                "leaderOnly": { "type": "boolean" },
-                "options": { "type": "object" }
+                "enabled": {
+                  "type": "boolean"
+                },
+                "cron": {
+                  "type": "string"
+                },
+                "module": {
+                  "type": "string"
+                },
+                "timezone": {
+                  "type": "string"
+                },
+                "leaderOnly": {
+                  "type": "boolean"
+                },
+                "options": {
+                  "type": "object"
+                }
               },
-              "required": ["enabled", "cron", "module"]
+              "required": [
+                "enabled",
+                "cron",
+                "module"
+              ]
             }
           }
         }
       }
     },
-
     "websocket": {
       "type": "object",
       "description": "WebSocket configuration",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean", "default": false },
-        "path": { "type": "string", "default": "/socket.io" },
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "path": {
+          "type": "string",
+          "default": "/socket.io"
+        },
         "cors": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "origin": {
               "anyOf": [
-                { "type": "string" },
+                {
+                  "type": "string"
+                },
                 {
                   "type": "array",
-                  "items": { "type": "string" }
+                  "items": {
+                    "type": "string"
+                  }
                 }
               ]
             },
             "methods": {
               "type": "array",
-              "items": { "type": "string" }
+              "items": {
+                "type": "string"
+              }
             }
           }
         }
