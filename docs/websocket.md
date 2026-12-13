@@ -18,6 +18,10 @@ WebSocket support must be enabled explicitly:
 ```
 
 WebSocket authentication uses the same JWT configuration as HTTP routes.
+The `auth.jwt.algorithm` value resolves identically on both paths (case and
+whitespace are normalized, unknown values fall back to `HS512`), so a token
+signed with the framework `signToken` helper verifies on HTTP and WebSocket
+alike.
 
 Required configuration:
 
@@ -84,7 +88,9 @@ Handshake failures emit `expresto-server.websocket.error` with a reason such as:
 
 - `missing_token`
 - `invalid_token`
-- `jwt_not_configured`
+
+Runtime-stage errors additionally carry the offending `socketContext` in the
+payload (beyond `stage`, `reason`, `socketId`, `requestId`, and `error`).
 
 ---
 

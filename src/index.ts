@@ -6,7 +6,7 @@ import rateLimitMiddleware from 'express-rate-limit';
 import helmet from 'helmet';
 import log4js from 'log4js';
 import type { Server as SocketIOServer } from 'socket.io';
-import { AppConfig, loadConfig } from './lib/config';
+import { AppConfig, initConfig, getConfig } from './lib/config';
 import { resolveClusterRuntimeInfo } from './lib/cluster/context';
 import { validateClusterRuntimeConfig } from './lib/cluster/runtime';
 import { ControllerLoader } from './lib/controller-loader';
@@ -170,7 +170,8 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
   let configDirectory = process.cwd();
   if (typeof configInput === 'string') {
     const resolvedConfigPath = path.resolve(configInput);
-    config = await loadConfig(resolvedConfigPath);
+    await initConfig(resolvedConfigPath);
+    config = getConfig();
     configDirectory = path.dirname(resolvedConfigPath);
   } else {
     config = configInput;

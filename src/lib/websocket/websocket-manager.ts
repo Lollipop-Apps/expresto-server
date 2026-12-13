@@ -3,7 +3,7 @@ import { Server as IOServer, type Socket } from 'socket.io';
 import type { AppConfig, WebsocketConfig } from '../config';
 import type { AppLogger } from '../logger';
 import { createEventPayload, EventBus } from '../events';
-import { verifyToken, type SupportedHmacAlg } from '../security/jwt';
+import { resolveHmacAlg, verifyToken, type SupportedHmacAlg } from '../security/jwt';
 import { assertJwtAuthConfigured } from '../security/runtime-config';
 import type { ServiceRegistry } from '../services/service-registry';
 
@@ -62,7 +62,9 @@ export class WebSocketManager {
     const auth = config.auth;
     this.jwtEnabled = auth?.jwt?.enabled === true;
     this.jwtSecret = auth?.jwt?.secret?.trim() ?? '';
-    this.jwtAlgorithm = (auth?.jwt?.algorithm ?? 'HS256') as SupportedHmacAlg;
+    // Same resolution as the HTTP security path (default HS512, normalized):
+    // one auth.jwt.algorithm value must verify identically on HTTP and WS.
+    this.jwtAlgorithm = resolveHmacAlg(auth?.jwt?.algorithm);
 
     this.setup();
   }

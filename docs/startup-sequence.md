@@ -13,32 +13,46 @@ the direct CLI bootstrap in `src/index.ts`.
 - `hookManager`
 - `eventBus`
 - `services`
+- `getSocketServer()` (returns `undefined` until `app.listen()` has attached
+  the shared HTTP server with `websocket.enabled=true`)
 
-It does not call `listen()` by itself.
+It does not call `listen()` by itself. Any `listen()` call on the returned
+`app` is captured by the runtime, so graceful shutdown closes the HTTP server
+regardless of whether the CLI or the embedding application started it.
 
 ### Runtime Order
 
-1. Load and validate configuration.
-2. Validate runtime security rules.
+1. Load and validate configuration (from a path — which also initializes the
+   config singleton used by `GET /__config` — or take the given `AppConfig`
+   object). `PORT` and `HOST` environment variables override the file values.
+2. Validate cluster runtime rules, then runtime security rules.
 3. Create logger, EventBus, ServiceRegistry, and Express app.
-4. Emit `LifecycleHook.INITIALIZE`.
-5. Emit `LifecycleHook.STARTUP`.
-6. Start the scheduler if `scheduler.enabled === true`.
-7. Emit `LifecycleHook.PRE_INIT`.
-8. Mount built-in middleware:
-   - Prometheus middleware and `/__metrics` when `metrics.enabled !== false`
-   - `express.json()`
-   - `cors(...)` when `cors.enabled !== false`
-   - `helmet(...)` when `helmet.enabled !== false`
-   - `express-rate-limit` when `rateLimit.enabled === true`
-   - OpenTelemetry middleware
-9. Create the `SecurityProvider`.
-10. Emit `LifecycleHook.CUSTOM_MIDDLEWARE`.
-11. Mount access logging.
-12. Load controllers and register route metadata.
-13. Mount ops endpoints when `ops.enabled !== false`.
-14. Emit `LifecycleHook.POST_INIT`.
-15. Return the assembled runtime object.
+4. Create the `SecurityProvider`.
+5. Load configured plugins in config order (disabled entries are skipped).
+   Plugin failures roll back already-loaded plugins and abort startup.
+6. Emit `LifecycleHook.INITIALIZE`.
+7. Emit `LifecycleHook.STARTUP`.
+8. Start the scheduler (when `scheduler.enabled !== true` this emits
+   `expresto-server.scheduler.disabled` and is a no-op).
+9. Emit `LifecycleHook.PRE_INIT`.
+10. Mount built-in middleware:
+    - Prometheus middleware and `/__metrics` when `metrics.enabled !== false`
+    - `express.json()`
+    - `cors(...)` when `cors.enabled !== false`
+    - `helmet(...)` when `helmet.enabled !== false`
+    - `express-rate-limit` when `rateLimit.enabled === true`
+    - OpenTelemetry middleware
+11. Emit `LifecycleHook.CUSTOM_MIDDLEWARE`.
+12. Mount access logging.
+13. Load controllers (file-based first, then plugin-registered) and register
+    route metadata.
+14. Mount ops endpoints when `ops.enabled !== false`.
+15. Emit `LifecycleHook.POST_INIT`.
+16. Return the assembled runtime object.
+
+If any step inside the bootstrap throws, the runtime shuts down services,
+rolls back plugin registrations, and rethrows — `createServer()` never
+returns a partially assembled runtime.
 
 ## Direct CLI Execution
 
@@ -65,7 +79,8 @@ On `SIGINT`, `SIGTERM`, `uncaughtException`, or `unhandledRejection`:
 1. Scheduler shutdown begins.
 2. `LifecycleHook.SHUTDOWN` is emitted.
 3. All registered services are shut down through `ServiceRegistry.shutdownAll()`.
-4. The HTTP server is closed if it was started by the CLI path.
+4. The HTTP server is closed if one was started through the runtime's
+   `app.listen()` (CLI bootstrap or embedding application alike).
 5. Log appenders are flushed.
 6. The process exits.
 
@@ -83,6 +98,9 @@ Clustered CLI shutdown adds a primary-driven outer layer:
 - Config validation failures abort startup before any runtime is returned.
 - Failing `INITIALIZE`, `STARTUP`, `PRE_INIT`, or `POST_INIT` hooks abort
   `createServer()`.
+- Failing plugin setup aborts `createServer()` and rolls back all plugins
+  loaded so far (services, hooks, event subscriptions, controller
+  registrations).
 - Failing scheduler bootstrap aborts `createServer()`.
 - Failing `CUSTOM_MIDDLEWARE` hooks are logged and bootstrap continues.
 - `cluster.enabled` with `scheduler.mode: "standalone"` aborts before worker
@@ -90,4 +108,4 @@ Clustered CLI shutdown adds a primary-driven outer layer:
 - `cluster.enabled` with `websocket.enabled: true` aborts before worker
   startup.
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-12-13_

@@ -183,7 +183,29 @@ export async function loadConfig(configPath: string): Promise<AppConfig> {
   }
 
   // ✅ safe cast after schema validation
-  return config as AppConfig;
+  const validatedConfig = config as AppConfig;
+  applyEnvironmentOverrides(validatedConfig);
+  return validatedConfig;
+}
+
+/**
+ * Umgebungs-Overrides für Deployment-Tauglichkeit.
+ * PORT und HOST schlagen die Config-Datei (Konvention: Umgebung > Datei).
+ */
+export function applyEnvironmentOverrides(config: AppConfig): void {
+  const port = process.env.PORT;
+  if (port !== undefined && port !== '') {
+    const parsed = Number(port);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+      throw new Error(`Invalid PORT environment variable: '${port}'`);
+    }
+    config.port = parsed;
+  }
+
+  const host = process.env.HOST;
+  if (host !== undefined && host !== '') {
+    config.host = host;
+  }
 }
 
 let config: AppConfig | undefined = undefined;

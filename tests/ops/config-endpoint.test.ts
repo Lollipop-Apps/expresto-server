@@ -59,3 +59,15 @@ describe('Ops: __config endpoint', () => {
     }
   });
 });
+
+describe('Ops: __config after path-based createServer', () => {
+  it('serves /__config without a manual initConfig call', async () => {
+    // Regression: the shipped CLI/bootstrap path passes a config PATH to
+    // createServer(); that must initialize the config singleton so the
+    // ops endpoint works out of the box.
+    const server = await createServer('./tests/config/basic.json');
+    const res = await request(server.app).get('/api/__config');
+    expect(res.status).toBe(200);
+    expect(res.body).toHaveProperty('contextRoot');
+  });
+});

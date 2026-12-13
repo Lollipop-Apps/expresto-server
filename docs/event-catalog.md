@@ -252,6 +252,70 @@ Payload:
 }
 ```
 
+### expresto-server.scheduler.disabled
+
+Emitted when the scheduler intentionally does not start.
+
+Payload:
+
+```
+{
+  ts: string
+  source: "scheduler-runtime"
+  reason: "config_disabled" | "cluster_bootstrap_required" | "cluster_worker_non_leader"
+}
+```
+
+### expresto-server.scheduler.starting
+
+Emitted when scheduler bootstrap begins (before job registration).
+
+Payload: standard event payload (`ts`, `source`, `context`).
+
+### expresto-server.scheduler.startup_error
+
+Emitted when scheduler bootstrap fails. Note: the `cluster.enabled` +
+`scheduler.mode: "standalone"` rejection does not reach this event — it is
+rejected earlier by cluster validation, before the EventBus exists.
+
+Payload:
+
+```
+{
+  ts: string
+  source: "scheduler-runtime"
+  mode: string
+  error: object
+}
+```
+
+### expresto-server.scheduler.stopping
+
+Emitted when scheduler shutdown begins.
+
+Payload: standard event payload (`ts`, `source`).
+
+### expresto-server.scheduler.job.skipped
+
+Emitted when a scheduled run is skipped.
+
+Payload:
+
+```
+{
+  ts: string
+  source: "scheduler-service"
+  job: string
+  reason: "running" | "not_leader"
+}
+```
+
+### expresto-server.scheduler.timeout.start / .success / .error
+
+Emitted around job-context timeout operations (`name` identifies the
+timeout). `.success` carries `durationMs`, `.error` carries the serialized
+error.
+
 ---
 
 # Security Events
@@ -361,6 +425,50 @@ When introducing new events:
 Events are part of the public extension interface of the framework.
 
 Treat them as a stable API.
+
+---
+
+# HTTP Events
+
+### expresto-server.http.request_error
+
+Emitted by the global error handler for every unhandled request error,
+before the error response is sent. A legacy, unprefixed `error` event is
+emitted in parallel for backward compatibility.
+
+Payload:
+
+```
+{
+  ts: string
+  source: "http-error-handler"
+  status: number
+  url: string
+  method: string
+  code: string
+  message: string
+}
+```
+
+---
+
+# EventBus Events
+
+### expresto-server.eventbus.listener_error
+
+Emitted when a registered EventBus listener throws. Unlike other framework
+events this payload is raw (no `ts`/`source` envelope). If nobody subscribes
+to this event, the EventBus `onUnhandledListenerError` fallback runs instead.
+
+Payload:
+
+```
+{
+  event: string        // the event whose listener failed
+  error: unknown       // the thrown error
+  payload: unknown     // the original event payload
+}
+```
 
 ---
 

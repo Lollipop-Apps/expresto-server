@@ -3,6 +3,12 @@
 expresto-server uses one JSON runtime config. The current minimum supported runtime is
 Node.js 22.
 
+The config is validated at startup against the versioned JSON Schema
+[`middleware.config.schema.json`](../middleware.config.schema.json) (draft
+2020-12). Unknown keys are rejected (`additionalProperties: false`), so a
+typo fails startup with `Configuration validation failed` instead of being
+silently ignored.
+
 ## Example
 
 ```json
@@ -108,6 +114,21 @@ Node.js 22.
 | `websocket.enabled`                | Enables Socket.IO on the shared HTTP server                                         |
 | `websocket.path`                   | Socket.IO path                                                                      |
 | `websocket.cors`                   | Socket.IO CORS settings                                                             |
+
+## Umgebungs-Overrides
+
+`PORT` und `HOST` überschreiben die Werte aus der Config-Datei
+(Konvention: Umgebung schlägt Datei). Das gilt für jeden Start über
+einen Config-Pfad, also auch für `node ./node_modules/expresto-server/dist/index.js`.
+
+```bash
+PORT=4010 HOST=0.0.0.0 node ./node_modules/expresto-server/dist/index.js
+```
+
+`PORT` muss eine Zahl zwischen 1 und 65535 sein; ungültige Werte brechen
+den Start mit `Invalid PORT environment variable` ab. Leere Werte werden
+ignoriert. Weitere Config-Felder haben bewusst keine Umgebungs-Overrides —
+Secrets gehören in die (abgesicherte) Config-Datei, nicht in die Umgebung.
 
 ## Runtime Rules
 

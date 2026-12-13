@@ -61,7 +61,10 @@ export default cleanupJob;
 - Scheduler startup happens immediately after `LifecycleHook.STARTUP`.
 - Jobs are registered once during bootstrap and started with `node-cron`.
 - Each job has a reentrancy guard, so the same job is not executed in parallel.
-- `leaderOnly` jobs are skipped on non-leader instances when a leader check is configured.
+- `leaderOnly` jobs are skipped when the scheduler was constructed with a
+  `leaderCheck` callback. The standard `createServer()`/CLI bootstrap does not
+  pass one; cluster leader selection is handled one level up (non-leader
+  workers do not start the attached scheduler at all).
 - Scheduler shutdown cancels all registered tasks before service shutdown.
 
 Cluster interaction:
@@ -73,8 +76,9 @@ Cluster interaction:
 - runtimes created outside the clustered CLI bootstrap emit
   `reason: "cluster_bootstrap_required"` instead of starting jobs without clear
   ownership
-- `scheduler.mode: "standalone"` together with `cluster.enabled: true` aborts
-  startup with `expresto-server.scheduler.startup_error`.
+- `scheduler.mode: "standalone"` together with `cluster.enabled: true` and
+  `scheduler.enabled: true` aborts startup with a plain cluster-validation
+  error, before the EventBus exists — no event is emitted for this case.
 
 Standalone note:
 
@@ -100,8 +104,11 @@ Lifecycle `reason` values currently include:
 - `config_disabled`
 - `cluster_bootstrap_required`
 - `cluster_worker_non_leader`
-- `standalone_with_cluster`
 - `initialization_failed`
+
+(`standalone_with_cluster` exists as a legacy reason value but is unreachable
+through the standard bootstrap, because cluster validation rejects the
+combination before the scheduler runs.)
 
 Execution events:
 

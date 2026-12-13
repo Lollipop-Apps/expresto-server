@@ -24,19 +24,20 @@ down.
 
 | Hook | When it runs | Typical use |
 |------|--------------|-------------|
-| `INITIALIZE` | After logger, EventBus, ServiceRegistry, and Express app are created | Early config enrichment, minimal infrastructure prep |
+| `INITIALIZE` | After logger, EventBus, ServiceRegistry, and Express app are created and configured plugins have finished loading | Early config enrichment, minimal infrastructure prep |
 | `STARTUP` | Before scheduler bootstrap and before middleware/routes are mounted | Register services, warm caches, validate dependencies |
 | `PRE_INIT` | After startup services are ready and before framework middleware is mounted | Add very early Express middleware via `ctx.app` |
 | `CUSTOM_MIDDLEWARE` | After framework middleware and security provider setup, before routes | Register custom middleware that should run before controllers |
 | `POST_INIT` | After controllers, route registry, and ops endpoints are mounted | Final readiness checks, startup logging, route introspection |
 | `SHUTDOWN` | During graceful shutdown, after scheduler stop begins and before service shutdown | Cleanup work that should run before registry teardown |
-| `SECURITY` | Per request after authentication, inside the security pipeline | Custom authorization checks |
+| `SECURITY` | Per matched request inside the security pipeline — including public (`secure: false`) routes, where no authentication has run | Custom authorization checks |
 
 ## Hook Context
 
 Hook handlers receive a `HookContext` with:
 
-- `app`: the Express app being assembled
+- `app`: the Express app being assembled (not present in `SECURITY` hook
+  invocations, which run per request)
 - `config`: the validated runtime config
 - `logger`: the framework logger bundle
 - `eventBus`: the EventBus instance

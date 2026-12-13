@@ -26,4 +26,34 @@ describe('Configuration Validation', () => {
   it('throws on invalid config', async () => {
     await expect(loadConfig(invalidConfigPath)).rejects.toThrow('Configuration validation failed');
   });
+
+  it('accepts the documented array form of auth.basic.users', async () => {
+    const config = await loadConfig('tests/fixtures/basic-users-array-config.json');
+    expect(config.auth?.basic?.users).toEqual([{ username: 'alice', password: 'pw' }]);
+  });
+
+  it('applies PORT and HOST environment overrides over the file values', async () => {
+    const originalPort = process.env.PORT;
+    const originalHost = process.env.HOST;
+    process.env.PORT = '4010';
+    process.env.HOST = '0.0.0.0';
+    try {
+      const config = await loadConfig(validConfigPath);
+      expect(config.port).toBe(4010);
+      expect(config.host).toBe('0.0.0.0');
+    } finally {
+      if (originalPort === undefined) delete process.env.PORT; else process.env.PORT = originalPort;
+      if (originalHost === undefined) delete process.env.HOST; else process.env.HOST = originalHost;
+    }
+  });
+
+  it('rejects a non-numeric PORT environment value', async () => {
+    const originalPort = process.env.PORT;
+    process.env.PORT = 'not-a-port';
+    try {
+      await expect(loadConfig(validConfigPath)).rejects.toThrow("Invalid PORT environment variable: 'not-a-port'");
+    } finally {
+      if (originalPort === undefined) delete process.env.PORT; else process.env.PORT = originalPort;
+    }
+  });
 });

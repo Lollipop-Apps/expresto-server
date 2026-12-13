@@ -3,7 +3,13 @@ import { SignJWT, jwtVerify, type JWTPayload } from 'jose';
 /** Only allow safe HMAC algs by default */
 export type SupportedHmacAlg = 'HS256' | 'HS384' | 'HS512';
 
-function algOrDefault(alg?: string): SupportedHmacAlg {
+/**
+ * Shared HMAC algorithm resolution used by every verification/signing path
+ * (HTTP security, WebSocket handshake, signToken/verifyToken) so that one
+ * `auth.jwt.algorithm` value behaves identically everywhere.
+ * Normalizes case/whitespace and falls back to HS512.
+ */
+export function resolveHmacAlg(alg?: string): SupportedHmacAlg {
   // normalize & validate, fallback to HS512
   const up = (alg || '').toUpperCase().trim();
   if (up === 'HS256' || up === 'HS384' || up === 'HS512') return up;
@@ -23,7 +29,7 @@ export async function signToken(
   algorithm?: string,
   expiresIn?: string
 ): Promise<string> {
-  const alg = algOrDefault(algorithm);
+  const alg = resolveHmacAlg(algorithm);
   const key = new TextEncoder().encode(secret);
 
   let jwt = new SignJWT(payload).setProtectedHeader({ alg });
@@ -41,7 +47,7 @@ export async function verifyToken<T extends JWTPayload = JWTPayload>(
   secret: string,
   algorithm?: string
 ): Promise<T> {
-  const alg = algOrDefault(algorithm);
+  const alg = resolveHmacAlg(algorithm);
   const key = new TextEncoder().encode(secret);
   const { payload } = await jwtVerify(token, key, { algorithms: [alg] });
   return payload as T;

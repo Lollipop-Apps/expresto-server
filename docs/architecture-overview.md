@@ -258,15 +258,18 @@ expresto-server.websocket.disconnected
 
 # Security System
 
-Authentication and authorization are implemented using hooks and metadata.
+Authentication and authorization are implemented by the `SecurityProvider`
+plus the `LifecycleHook.SECURITY` pipeline and controller metadata.
 
-Authentication sources:
+HTTP authentication sources:
 
 ```
-Authorization header
-query.token
-auth.token
+Authorization: Bearer <jwt>
+Authorization: Basic <base64>
 ```
+
+(`handshake.auth.token` and `query.token` are WebSocket-handshake sources
+only.)
 
 Authorization decisions may emit events such as:
 

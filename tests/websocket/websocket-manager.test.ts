@@ -7,6 +7,8 @@ import { Server } from 'node:http';
 import { ServiceRegistry } from '../../src/lib/services/service-registry';
 import { Server as IOServer } from 'socket.io';
 import { SignJWT } from 'jose';
+import { SecurityProvider } from '../../src/lib/security/security-provider';
+import { hookManager } from '../../src/lib/hooks';
 
 // --- Helpers -----------------------------------------------------------
 function createLoggerMock(): AppLogger {
@@ -446,5 +448,42 @@ describe('WebSocketManager', () => {
 
     await manager.shutdown();
     expect(closeSpy).toHaveBeenCalledOnce();
+  });
+});
+
+// --------------------------------------------------------------------
+// Regression: WS and HTTP must resolve auth.jwt.algorithm identically.
+// Before the shared resolveHmacAlg helper, WS defaulted to HS256 while
+// the HTTP path (and signToken) defaulted to HS512, silently rejecting
+// every handshake in "no algorithm configured" setups.
+// --------------------------------------------------------------------
+describe('WebSocket JWT algorithm parity with HTTP security', () => {
+  let server: Server;
+  beforeEach(() => {
+    server = new Server();
+  });
+
+  const cases: Array<[string | undefined, string]> = [
+    [undefined, 'HS512'],
+    ['hs256', 'HS256'],
+    [' HS384 ', 'HS384'],
+    ['bogus', 'HS512'],
+  ];
+
+  it.each(cases)('algorithm %j resolves to %s on both paths', (algorithm, expected) => {
+    const cfg: AppConfig = {
+      port: 3000,
+      contextRoot: '/api',
+      log: { directory: './logs', level: 'debug' },
+      websocket: { enabled: true },
+      auth: { jwt: { enabled: true, secret: 'test-secret', algorithm } },
+    };
+    const ws = new WebSocketManager(server, cfg, createLoggerMock(), new EventBus(), new ServiceRegistry());
+    const sp = new SecurityProvider(cfg, createLoggerMock(), hookManager, new ServiceRegistry(), new EventBus());
+
+    // @ts-expect-error private field inspection for regression parity
+    expect(ws.jwtAlgorithm).toBe(expected);
+    // @ts-expect-error private field inspection for regression parity
+    expect(sp.jwtAlgorithm).toBe(expected);
   });
 });

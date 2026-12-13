@@ -7,7 +7,7 @@ import type { HookManager } from '../hooks';
 import { LifecycleHook } from '../hooks';
 import type { ServiceRegistry } from '../services/service-registry';
 import { createEventPayload, type EventBus } from '../events';
-import { verifyToken, type SupportedHmacAlg } from './jwt';
+import { resolveHmacAlg, verifyToken, type SupportedHmacAlg } from './jwt';
 import { assertBasicAuthConfigured, assertJwtAuthConfigured, isBasicEnabled, isJwtEnabled } from './runtime-config';
 import { HttpError } from '../errors';
 
@@ -61,10 +61,7 @@ export class SecurityProvider {
       assertJwtAuthConfigured(config, 'JWT authentication');
     }
     this.jwtSecret = auth?.jwt?.secret?.trim() ?? '';
-    const alg = (auth?.jwt?.algorithm || 'HS512') as string;
-    this.jwtAlgorithm = ['HS256', 'HS384', 'HS512'].includes(alg.toUpperCase())
-      ? (alg.toUpperCase() as SupportedHmacAlg)
-      : 'HS512';
+    this.jwtAlgorithm = resolveHmacAlg(auth?.jwt?.algorithm);
 
     // Basic settings (from config.auth.basic)
     this.basicEnabled = isBasicEnabled(config);

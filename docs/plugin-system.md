@@ -17,7 +17,8 @@ Plugins can currently:
 - subscribe to and emit EventBus events
 - register services
 - register controllers through the documented simple controller contract
-- return an optional cleanup function used during startup rollback
+- return an optional cleanup function used during startup rollback (either
+  the function directly or `{ cleanup: fn }` from `setup`)
 
 The current release does not support:
 

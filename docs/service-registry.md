@@ -54,7 +54,13 @@ available:
 - `shutdown()`
 - `close()`
 
-If neither method exists, the registry logs a warning and continues.
+If neither method exists, behavior depends on how the entry was added:
+
+- Entries added via `register()` are treated as lifecycle services: the
+  registry logs a warning and continues.
+- Entries added via `set()` are treated as plain values (for example the
+  framework's internal `routes` snapshot): `shutdownAll()` skips them
+  silently. If such a value exposes `shutdown()`/`close()`, it is still called.
 
 The central runtime already calls `shutdownAll()` during graceful shutdown, so
 applications usually do not need to call it from their own shutdown hooks.

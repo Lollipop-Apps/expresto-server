@@ -26,8 +26,8 @@ Each registered route includes:
 
 Routes are considered **conflicting** when:
 
-- The same `method` and normalized `path` occur
-- But they originate from different source files
+- The same `method` and normalized `path` occur more than once
+  (identical source included)
 
 Even if `secure` differs, the route is flagged as a conflict.
 
@@ -95,20 +95,26 @@ router.get('/files/*', handler)
 
 ➡️ Will be registered as `/files/*`
 
-> Note: The registry treats paths **literally**, so `/users/:id` and `/users/:userId` are seen as equal in conflict detection.
+> Note: The registry treats paths **literally**. Parameter names are not
+> normalized, so `/users/:id` and `/users/:userId` are two different paths and
+> are not detected as a conflict — even though Express will match both at
+> runtime.
 
 ---
 
 ## Internal Use
 
-Internally, the `RouteRegistry` is available through the `ControllerLoader`, and exported via the `GET /__routes` handler.
+Internally, the `RouteRegistry` is available through the `ControllerLoader`, and exported via the `GET ${contextRoot}/__routes` handler.
 
 You can also access the current instance via:
 
-```ts
-import { RouteRegistry } from './lib/routing/route-registry';
+The module exports a shared instance (`routeRegistry`); there is no static
+`getInstance()`:
 
-const routes = RouteRegistry.getInstance().getRoutes();
+```ts
+import { routeRegistry } from './lib/routing/route-registry';
+
+const routes = routeRegistry.getRoutes();
 ```
 
 ---
