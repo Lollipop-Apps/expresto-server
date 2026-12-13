@@ -2,33 +2,157 @@
 
 ## Status
 
-This topic is roadmap-only and is not part of the supported v1 release.
+Plugin loading is now a supported package feature in the current beta line.
 
-expresto-server does not currently load plugins from configuration and does not expose
-a stable plugin runtime contract in the published package.
+The first supported plugin release is intentionally small and built on already
+stable framework primitives.
 
-## Why This Document Exists
+## Supported Scope
 
-The repository contains design work for a future plugin system based on
-existing primitives such as:
+Plugins can currently:
 
-- EventBus
-- lifecycle hooks
-- ServiceRegistry
+- load from `config.plugins`
+- receive plugin-specific `options`
+- register lifecycle hooks
+- subscribe to and emit EventBus events
+- register services
+- register controllers through the documented simple controller contract
+- return an optional cleanup function used during startup rollback
 
-Those ideas are useful for future planning, but they are not implemented as a
-supported feature today.
+The current release does not support:
 
-## What Is Deferred
+- custom plugin-defined config schema extensions
+- advanced controller `init(router, logger, security)` registration through plugins
+- dynamic plugin loading after `createServer()` has finished
+- hot reloading or runtime unload APIs
 
-The following remain deferred until a dedicated feature package is completed:
+## Configuration
 
-- `plugins` configuration support
-- plugin discovery and load order
-- plugin startup failure handling
-- a stable plugin context
-- documented SemVer guarantees for plugins
+`plugins` is an ordered array in the runtime config:
 
-See [docs/roadmap.md](./roadmap.md) for the planned plugin package.
+```json
+{
+  "plugins": [
+    {
+      "name": "audit-plugin",
+      "module": "./dist/plugins/audit.plugin.js",
+      "enabled": true,
+      "options": {
+        "channel": "security"
+      }
+    }
+  ]
+}
+```
 
-_Last updated: 2026-03-15_
+Field meanings:
+
+- `name`: optional label used in logs and diagnostics
+- `module`: required Node module specifier or local module path
+- `enabled`: optional flag, defaults to `true`
+- `options`: optional opaque JSON object passed to the plugin context
+
+Resolution rules:
+
+- local plugin paths are resolved from the config file directory when
+  `createServer()` receives a config path
+- local plugin paths are resolved from `process.cwd()` when `createServer()`
+  receives an inline config object
+- bare specifiers such as `@company/expresto-plugin-audit` follow normal Node
+  module resolution
+
+## Plugin Contract
+
+Plugins default-export a function:
+
+```ts
+import { LifecycleHook, type ExprestoPlugin } from 'expresto-server';
+
+const auditPlugin: ExprestoPlugin = async ctx => {
+  ctx.registerService('auditSink', {
+    write: async (payload: unknown) => {
+      ctx.logger.app.info('audit payload', payload);
+    },
+    shutdown: async () => {
+      ctx.logger.app.info('audit sink closed');
+    },
+  });
+
+  ctx.eventBus.on('expresto-server.security.authorize', payload => {
+    ctx.logger.app.info('security event', payload);
+  });
+
+  ctx.hooks.on(LifecycleHook.STARTUP, () => {
+    ctx.logger.app.info(`plugin '${ctx.name}' is active`);
+  });
+
+  ctx.registerController({
+    route: '/plugin-info',
+    handlers: [
+      {
+        method: 'get',
+        path: '/',
+        secure: false,
+        handler: (_req, res) => {
+          res.json({ plugin: ctx.name, options: ctx.options });
+        },
+      },
+    ],
+  });
+
+  return async () => {
+    ctx.logger.app.info(`plugin '${ctx.name}' rolled back`);
+  };
+};
+
+export default auditPlugin;
+```
+
+Supported plugin context members:
+
+- `name`
+- `options`
+- `config`
+- `logger`
+- `eventBus.on/off/emit/emitAsync`
+- `services.get/has/list`
+- `hooks.on/off`
+- `registerService(name, instance)`
+- `registerController(controller)`
+
+## Load Order and Startup Rules
+
+- Plugins are loaded in the same order as `config.plugins`.
+- Disabled entries are skipped.
+- Plugin setup finishes before `LifecycleHook.INITIALIZE` runs.
+- File-based controllers from `controllersPath` load first.
+- Plugin controllers are mounted afterwards in plugin registration order.
+- If a plugin setup throws, `createServer()` aborts startup immediately.
+
+Rollback rules on startup failure:
+
+- returned plugin cleanup functions run in reverse plugin order
+- plugin hook registrations are removed
+- plugin EventBus subscriptions are removed
+- plugin services are shut down and removed from the registry
+- plugin controller registrations are discarded before they become part of the runtime
+
+## SemVer Expectations
+
+The following are part of the supported plugin contract:
+
+- the `plugins[]` configuration shape
+- the exported plugin types documented in `docs/public-api.md`
+- the load-order and rollback behavior described here
+- the simple controller contract used by `registerController()`
+
+Anything not documented here remains internal and may change without a major
+version bump.
+
+See also:
+
+- [Configuration](./configuration.md)
+- [Public API](./public-api.md)
+- [Versioning Policy](./versioning-policy.md)
+
+_Last updated: 2026-03-25_

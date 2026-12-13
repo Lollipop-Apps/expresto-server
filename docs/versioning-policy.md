@@ -108,11 +108,19 @@ scheduler job contract
 configuration schema
 documented EventBus event contracts
 documented WebSocket event contracts
+documented plugin config and plugin context contracts
 ```
 
 Changes to these components must follow the SemVer rules.
 
 Internal implementation details may change at any time.
+
+For plugins this means:
+
+- the documented `plugins[]` configuration shape is public API
+- the exported plugin types in `docs/public-api.md` are public API
+- documented plugin load-order and rollback behavior are public API
+- undocumented plugin internals may still change between minor releases
 
 ---
 
@@ -215,4 +223,4 @@ stable framework contracts
 
 This policy protects application developers from unexpected breaking changes.
 
-_Last updated: 2026-03-15_
+_Last updated: 2026-03-25_

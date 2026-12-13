@@ -105,6 +105,33 @@ export interface ClusterConfig {
   workerShutdownTimeoutMs?: number;
 }
 
+export interface PluginConfig {
+  /**
+   * Optional human-readable plugin name used for logs and diagnostics.
+   * Defaults to the configured module specifier.
+   */
+  name?: string;
+
+  /**
+   * Node module specifier or local module path for the plugin entrypoint.
+   *
+   * Relative paths are resolved from the config file directory when
+   * `createServer()` receives a config path, otherwise from `process.cwd()`.
+   */
+  module: string;
+
+  /**
+   * Allows shipping a plugin definition in config while leaving it disabled.
+   * Defaults to `true`.
+   */
+  enabled?: boolean;
+
+  /**
+   * Opaque plugin-specific options passed through to the plugin context.
+   */
+  options?: Record<string, unknown>;
+}
+
 export interface AppConfig {
   port: number;
   host?: string;
@@ -137,6 +164,7 @@ export interface AppConfig {
     serviceName?: string;
   };
   scheduler?: SchedulerConfig;
+  plugins?: PluginConfig[];
 }
 
 /**

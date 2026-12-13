@@ -39,6 +39,15 @@ Node.js 22.
     "enabled": true,
     "secure": "jwt"
   },
+  "plugins": [
+    {
+      "name": "audit-plugin",
+      "module": "./dist/plugins/audit.plugin.js",
+      "options": {
+        "channel": "security"
+      }
+    }
+  ],
   "scheduler": {
     "enabled": true,
     "mode": "attached",
@@ -77,6 +86,11 @@ Node.js 22.
 | `auth.basic.users`                 | Username/password map or array of `{ username, password }`                          |
 | `ops.enabled`                      | Defaults to enabled unless explicitly set to `false`                                |
 | `ops.secure`                       | `none`, `basic`, or `jwt`                                                           |
+| `plugins`                          | Ordered list of plugins loaded during startup                                       |
+| `plugins[].name`                   | Optional label used in logs and diagnostics                                         |
+| `plugins[].module`                 | Required Node specifier or local module path for the plugin entrypoint              |
+| `plugins[].enabled`                | Optional opt-out flag for an individual plugin                                      |
+| `plugins[].options`                | Opaque JSON payload exposed as `ctx.options` in the plugin                          |
 | `cluster.enabled`                  | Enables the clustered primary/worker runtime when you use the bundled CLI bootstrap |
 | `cluster.workers`                  | Worker count, default `os.availableParallelism()`                                   |
 | `cluster.respawn`                  | Respawn unexpectedly exited workers, default `true`                                 |
@@ -100,9 +114,17 @@ Node.js 22.
 - `cors.enabled`, `helmet.enabled`, and `metrics.enabled` are opt-out flags.
 - `controllersPath` and scheduler job `module` paths are resolved from the
   current working directory unless you use absolute paths.
+- `plugins[].module` resolves from the config file directory when you pass a
+  config path to `createServer()`, otherwise from `process.cwd()`.
 - `createServer()` always assembles the runtime and returns an Express app.
   The bundled CLI entrypoint is what decides whether an HTTP listener is opened
   and whether cluster workers are forked.
+- Plugins load before `LifecycleHook.INITIALIZE` in the order listed in
+  `plugins[]`.
+- Plugin controller registrations are mounted after file-based controllers from
+  `controllersPath`.
+- Plugin startup failures abort `createServer()` and roll back tracked plugin
+  services, hook registrations, event subscriptions, and controllers.
 - `cluster.enabled: true` is activated only in the bundled CLI bootstrap path.
   `createServer()` itself never forks workers.
 - `scheduler.mode: "standalone"` suppresses `listen()` only in the direct CLI
@@ -151,7 +173,9 @@ or:
 - Keep `contextRoot` starting with `/`
 - Prefer absolute log paths in packaged deployments
 - Use built `.js` scheduler job modules in npm/published deployments
+- Prefer built `.js` plugin entrypoints in published deployments and include the
+  file extension for local plugin paths
 - Treat ops and metrics responses in cluster mode as worker-local, not
   aggregated cluster-wide
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-03-25_

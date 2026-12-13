@@ -33,6 +33,15 @@ Stable service API:
 
 - `ServiceRegistry`
 
+Stable plugin API:
+
+- `ExprestoPlugin` type
+- `ExprestoPluginCleanup` type
+- `ExprestoPluginContext` type
+- `ExprestoPluginSetupResult` type
+- `PluginHookAccess` type
+- `PluginServiceAccess` type
+
 Stable error API:
 
 - `AppError`
@@ -56,10 +65,14 @@ Stable config and authoring types:
 - `AuthConfig`
 - `ClusterConfig`
 - `OpsConfig`
+- `PluginConfig`
 - `SchedulerConfig`
 - `SchedulerJobConfig`
 - `WebsocketConfig`
 - `ExprestoRuntime`
+- `ControllerDefinition`
+- `ControllerHandler`
+- `HttpMethod`
 - `SchedulerMode`
 - `SchedulerModule`
 - `ExtRequest`
@@ -90,6 +103,11 @@ It returns:
   when `websocket.enabled=true`
 
 `createServer()` assembles the runtime but does not call `listen()` for you.
+
+Plugin bootstrap note:
+
+- configured plugins load before `LifecycleHook.INITIALIZE`
+- plugin setup failures abort `createServer()` and trigger startup rollback
 
 ### `runtime.getSocketServer()`
 
@@ -186,6 +204,7 @@ Supported `HookManager` instance methods:
 | -------------------------- | ------------------------------------------------- |
 | `register(hook, callback)` | Register a callback for a lifecycle hook          |
 | `on(hook, callback)`       | Alias for `register()`                            |
+| `off(hook, callback)`      | Remove a previously registered hook callback      |
 | `emit(hook, context)`      | Run all callbacks for a hook and await completion |
 
 Typical usage with the shared `hookManager`:
@@ -333,6 +352,79 @@ await services.shutdownAll();
 For runtime usage through hooks and shutdown behavior, see
 [Service Registry](./service-registry.md).
 
+## Plugin API
+
+Stable plugin exports:
+
+- `ExprestoPlugin`
+- `ExprestoPluginCleanup`
+- `ExprestoPluginContext`
+- `ExprestoPluginSetupResult`
+- `PluginHookAccess`
+- `PluginServiceAccess`
+- `PluginConfig`
+- `ControllerDefinition`
+- `ControllerHandler`
+- `HttpMethod`
+
+Supported plugin context members:
+
+- `name`
+- `options`
+- `config`
+- `logger`
+- `eventBus`
+- `services`
+- `hooks`
+- `registerService(name, instance)`
+- `registerController(controller)`
+
+Plugin authoring example:
+
+```ts
+import { LifecycleHook, type ExprestoPlugin } from 'expresto-server';
+
+const plugin: ExprestoPlugin = async ctx => {
+  ctx.hooks.on(LifecycleHook.STARTUP, () => {
+    ctx.logger.app.info(`plugin '${ctx.name}' started`);
+  });
+
+  ctx.registerService('plugin-cache', {
+    get: async (key: string) => ({ key }),
+    shutdown: async () => {
+      ctx.logger.app.info('plugin cache closed');
+    },
+  });
+
+  ctx.registerController({
+    route: '/plugin-info',
+    handlers: [
+      {
+        method: 'get',
+        path: '/',
+        secure: false,
+        handler: (_req, res) => {
+          res.json({ plugin: ctx.name, options: ctx.options });
+        },
+      },
+    ],
+  });
+};
+
+export default plugin;
+```
+
+Supported bootstrap guarantees:
+
+- plugins load in `config.plugins` order
+- plugin setup completes before lifecycle initialization starts
+- plugin controllers use the documented simple controller contract
+- startup rollback removes tracked plugin hooks, EventBus listeners, services,
+  and controller registrations
+
+See [Plugin System](./plugin-system.md) for the operational rules and config
+details.
+
 ## Error API
 
 Stable error exports:
@@ -409,6 +501,7 @@ The following user-facing contracts are supported in v1:
 - the package root exports listed above
 - the JSON configuration schema in `middleware.config.schema.json`
 - the documented controller module contract
+- the documented plugin module contract
 - the documented scheduler job contract
 - the documented EventBus event names and payload shapes
 
@@ -457,6 +550,7 @@ See the focused guides for the full authoring contracts:
 
 - [Configuration](./configuration.md)
 - [Controllers](./controllers.md)
+- [Plugin System](./plugin-system.md)
 - [Scheduler](./scheduler.md)
 - [Event System](./event-system.md)
 
@@ -465,11 +559,10 @@ See the focused guides for the full authoring contracts:
 The following areas are intentionally not supported package API in the first
 release:
 
-- plugin loading and plugin configuration
 - clustered WebSocket runtime behavior
 - internal classes that are not exported from the package root
 
 If one of these areas becomes supported later, it should first be added to this
 document and to the versioning policy.
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-03-25_
