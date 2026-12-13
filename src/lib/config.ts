@@ -7,7 +7,7 @@ import middlewareConfigSchema from '../../middleware.config.schema.json';
 
 let validate: ValidateFunction | null = null;
 
-async function getValidator(): Promise<ValidateFunction> {
+function getValidator(): ValidateFunction {
   if (validate) return validate;
 
   const ajv = new Ajv2020({ allErrors: true });
@@ -171,12 +171,14 @@ export interface AppConfig {
  * Loads and validates middleware configuration from JSON file.
  */
 export async function loadConfig(configPath: string): Promise<AppConfig> {
-  const file = await fs.readFile(path.resolve(configPath), 'utf-8');
+  // The config path is an operator-supplied CLI/startup argument, not untrusted
+  // input; resolving it relative to the process cwd is the documented behavior.
+  const file = await fs.readFile(path.resolve(configPath), 'utf-8'); // NOSONAR
   const config = JSON.parse(file);
 
-  const validate = await getValidator();
-  if (!validate(config)) {
-    const errors = validate.errors?.map(err => `${err.instancePath} ${err.message}`).join('; ');
+  const validator = getValidator();
+  if (!validator(config)) {
+    const errors = validator.errors?.map(err => `${err.instancePath} ${err.message}`).join('; ');
     throw new Error(`Configuration validation failed: ${errors}`);
   }
 

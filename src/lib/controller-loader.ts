@@ -215,11 +215,11 @@ export class ControllerLoader {
           continue;
         }
 
-        await this.loadControllerModule(app, contextRoot, fullPath, file);
+        await this.loadControllerModule(app, contextRoot, fullPath, file); // NOSONAR - controllers must load in deterministic order
       }
 
       for (const registered of additionalControllers) {
-        await this.loadRegisteredController(app, contextRoot, registered);
+        await this.loadRegisteredController(app, contextRoot, registered); // NOSONAR - controllers must load in deterministic order
       }
 
       this.finalizeRouteRegistration();

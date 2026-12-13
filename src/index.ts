@@ -454,7 +454,7 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
   const onFatal = (type: string) => (err: unknown) => {
     logger.app.fatal(`${type}:`, err);
     const timer = setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
-    shutdown(type).finally(() => clearTimeout(timer));
+    void shutdown(type).finally(() => clearTimeout(timer));
   };
 
   installRuntimeProcessHandlers({
@@ -482,9 +482,11 @@ const isDirectExecution =
 // This check ensures the server only starts automatically
 // when this file is executed directly via `node`, and not when imported as a module.
 if (isDirectExecution) {
-  // sonar-ignore-next-line typescript:S7785
-  /* v8 ignore next -- @preserve direct CLI bootstrap delegates to tested runtime-cli helper */
-  (async () => {
-    await startConfiguredRuntime(createServer, process.argv[2] || './middleware.config.json');
-  })();
+  /* v8 ignore next 5 -- @preserve direct CLI bootstrap delegates to tested runtime-cli helper */
+  void startConfiguredRuntime(createServer, process.argv[2] || './middleware.config.json').catch(
+    err => {
+      console.error('expresto-server failed to start:', err);
+      process.exit(1);
+    }
+  );
 }

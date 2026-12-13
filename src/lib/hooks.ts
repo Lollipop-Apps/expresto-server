@@ -111,7 +111,7 @@ export class HookManager {
     const listeners = this.listeners.get(hook) || [];
     for (const fn of listeners) {
       try {
-        await fn(context);
+        await fn(context); // NOSONAR - lifecycle hooks must run in registration order
       } catch (err) {
         context.logger.app.error(`Error in hook [${hook}]:`, err);
         if (hook !== LifecycleHook.CUSTOM_MIDDLEWARE) throw err;

@@ -118,14 +118,14 @@ function extractPluginCleanup(
     return result;
   }
 
-  if (typeof result === 'undefined') {
+  if (result === undefined) {
     return undefined;
   }
 
   if (
     isRecord(result) &&
     (!('cleanup' in result) ||
-      typeof result.cleanup === 'undefined' ||
+      result.cleanup === undefined ||
       typeof result.cleanup === 'function')
   ) {
     return result.cleanup as ExprestoPluginCleanup | undefined;
@@ -146,22 +146,32 @@ function assertControllerDefinition(pluginName: string, controller: ControllerDe
   }
 }
 
-async function shutdownServiceInstance(name: string, instance: unknown): Promise<void> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if (instance && typeof (instance as any).shutdown === 'function') {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (instance as any).shutdown();
-    return;
+type ShutdownableService = {
+  shutdown?: () => void | Promise<void>;
+  close?: () => void | Promise<void>;
+};
+
+function isShutdownableService(instance: unknown): instance is ShutdownableService {
+  return typeof instance === 'object' && instance !== null;
+}
+
+async function shutdownServiceInstance(
+  name: string,
+  instance: unknown,
+  logger: AppLogger
+): Promise<void> {
+  if (isShutdownableService(instance)) {
+    if (typeof instance.shutdown === 'function') {
+      await instance.shutdown();
+      return;
+    }
+    if (typeof instance.close === 'function') {
+      await instance.close();
+      return;
+    }
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  if (instance && typeof (instance as any).close === 'function') {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (instance as any).close();
-    return;
-  }
-
-  console.warn(`Service '${name}' does not have shutdown or close method.`);
+  logger.app.warn(`Service '${name}' does not have shutdown or close method.`);
 }
 
 export class PluginRuntime {
@@ -187,13 +197,13 @@ export class PluginRuntime {
         continue;
       }
 
-      await this.loadPlugin(plugin);
+      await this.loadPlugin(plugin); // NOSONAR - plugins must load in configured order
     }
   }
 
   async rollbackLoadedPlugins(): Promise<void> {
     for (const plugin of [...this.loadedPlugins].reverse()) {
-      await this.rollbackPlugin(plugin);
+      await this.rollbackPlugin(plugin); // NOSONAR - rollback must run in reverse load order
     }
 
     this.loadedPlugins.length = 0;
@@ -252,7 +262,8 @@ export class PluginRuntime {
     for (const { name, instance } of [...plugin.serviceRegistrations].reverse()) {
       try {
         if (this.services.has(name) && this.services.get(name) === instance) {
-          await shutdownServiceInstance(name, instance);
+          // NOSONAR - services must shut down in reverse registration order
+          await shutdownServiceInstance(name, instance, this.logger);
           this.services.delete(name);
         }
       } catch (error) {
@@ -337,7 +348,7 @@ export class PluginRuntime {
     const candidate = isRecord(mod) && 'default' in mod ? mod.default : mod;
 
     if (typeof candidate !== 'function') {
-      throw new Error(`Plugin '${pluginName}' must default export a setup function.`);
+      throw new TypeError(`Plugin '${pluginName}' must default export a setup function.`);
     }
 
     return candidate as ExprestoPlugin;
