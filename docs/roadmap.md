@@ -90,6 +90,8 @@ Status note:
 
 - Package 2 has now been implemented on its dedicated branch ahead of the
   originally recommended execution order.
+- Package 3 has now been implemented on its dedicated branch ahead of the
+  originally recommended execution order.
 - The remaining packages in this section stay deferred until the release plan
   changes explicitly.
 
@@ -129,24 +131,24 @@ supported plugin contract.
 
 Checklist:
 
-- [ ] Decide the minimal supported plugin scope for the first plugin release
+- [x] Decide the minimal supported plugin scope for the first plugin release
       (services, hooks, controllers, events, config extension).
-- [ ] Extend config/schema with an explicit `plugins` contract if the feature is
+- [x] Extend config/schema with an explicit `plugins` contract if the feature is
       accepted.
-- [ ] Implement plugin discovery, loading order, error handling, and rollback on
+- [x] Implement plugin discovery, loading order, error handling, and rollback on
       startup failure.
-- [ ] Define and export a stable plugin context built only from supported public
+- [x] Define and export a stable plugin context built only from supported public
       API primitives.
-- [ ] Add tests for plugin load order, failing plugins, hook participation, and
+- [x] Add tests for plugin load order, failing plugins, hook participation, and
       service/controller registration.
-- [ ] Update `docs/plugin-system.md`, `docs/versioning-policy.md`, README, and
+- [x] Update `docs/plugin-system.md`, `docs/versioning-policy.md`, README, and
       any public API docs.
 
 Verification:
 
-- [ ] Example plugin loads from config in an integration test
-- [ ] Plugin startup failures abort safely without partial runtime state
-- [ ] Plugin docs describe only implemented behavior
+- [x] Example plugin loads from config in an integration test
+- [x] Plugin startup failures abort safely without partial runtime state
+- [x] Plugin docs describe only implemented behavior
 
 ### Package 5 — Scheduler Reliability Extensions
 

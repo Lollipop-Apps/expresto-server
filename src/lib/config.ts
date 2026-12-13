@@ -7,7 +7,7 @@ import middlewareConfigSchema from '../../middleware.config.schema.json';
 
 let validate: ValidateFunction | null = null;
 
-async function getValidator(): Promise<ValidateFunction> {
+function getValidator(): ValidateFunction {
   if (validate) return validate;
 
   const ajv = new Ajv2020({ allErrors: true });
@@ -105,6 +105,33 @@ export interface ClusterConfig {
   workerShutdownTimeoutMs?: number;
 }
 
+export interface PluginConfig {
+  /**
+   * Optional human-readable plugin name used for logs and diagnostics.
+   * Defaults to the configured module specifier.
+   */
+  name?: string;
+
+  /**
+   * Node module specifier or local module path for the plugin entrypoint.
+   *
+   * Relative paths are resolved from the config file directory when
+   * `createServer()` receives a config path, otherwise from `process.cwd()`.
+   */
+  module: string;
+
+  /**
+   * Allows shipping a plugin definition in config while leaving it disabled.
+   * Defaults to `true`.
+   */
+  enabled?: boolean;
+
+  /**
+   * Opaque plugin-specific options passed through to the plugin context.
+   */
+  options?: Record<string, unknown>;
+}
+
 export interface AppConfig {
   port: number;
   host?: string;
@@ -137,18 +164,21 @@ export interface AppConfig {
     serviceName?: string;
   };
   scheduler?: SchedulerConfig;
+  plugins?: PluginConfig[];
 }
 
 /**
  * Loads and validates middleware configuration from JSON file.
  */
 export async function loadConfig(configPath: string): Promise<AppConfig> {
-  const file = await fs.readFile(path.resolve(configPath), 'utf-8');
+  // The config path is an operator-supplied CLI/startup argument, not untrusted
+  // input; resolving it relative to the process cwd is the documented behavior.
+  const file = await fs.readFile(path.resolve(configPath), 'utf-8'); // NOSONAR
   const config = JSON.parse(file);
 
-  const validate = await getValidator();
-  if (!validate(config)) {
-    const errors = validate.errors?.map(err => `${err.instancePath} ${err.message}`).join('; ');
+  const validator = getValidator();
+  if (!validator(config)) {
+    const errors = validator.errors?.map(err => `${err.instancePath} ${err.message}`).join('; ');
     throw new Error(`Configuration validation failed: ${errors}`);
   }
 

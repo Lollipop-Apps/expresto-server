@@ -12,6 +12,7 @@ The supported contracts in v1 are:
 - JSON configuration schema
 - clustered CLI runtime behavior documented in `docs/clustering.md`
 - controller module contract
+- plugin module contract
 - hook system contract
 - EventBus contract
 - ServiceRegistry contract
@@ -103,6 +104,43 @@ export default {
 
 The object form above is the documented and supported package contract.
 
+## Plugin Contract
+
+The stable plugin contract is a default-exported setup function configured
+through `plugins[]`:
+
+```ts
+import { LifecycleHook, type ExprestoPlugin } from 'expresto-server';
+
+const plugin: ExprestoPlugin = async ctx => {
+  ctx.hooks.on(LifecycleHook.STARTUP, () => {
+    ctx.logger.app.info(`plugin '${ctx.name}' active`);
+  });
+
+  ctx.registerController({
+    route: '/plugin-info',
+    handlers: [
+      {
+        method: 'get',
+        path: '/',
+        secure: false,
+        handler: (_req, res) => {
+          res.json({ plugin: ctx.name });
+        },
+      },
+    ],
+  });
+};
+
+export default plugin;
+```
+
+Supported guarantees:
+
+- plugins load in config order before `LifecycleHook.INITIALIZE`
+- plugins use the documented EventBus, hook, service, and controller primitives
+- startup rollback removes tracked plugin state when setup fails
+
 ## Scheduler Job Contract
 
 The stable scheduler job contract is a `SchedulerModule` export:
@@ -127,8 +165,7 @@ Jobs must be async-safe and must not block the event loop.
 
 The following are not stable runtime contracts in the first release:
 
-- plugin loading and plugin configuration
 - clustered WebSocket behavior
 - undocumented internal classes that are not exported from the package root
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-03-25_

@@ -1,0 +1,55 @@
+{
+  "port": 3005,
+  "host": "127.0.0.1",
+  "contextRoot": "/api",
+  "controllersPath": "tests/controllers",
+  "log": {
+    "access": "./tests/logs/access.log",
+    "application": "./tests/logs/application.log",
+    "level": "ERROR",
+    "traceRequests": false
+  },
+  "cors": {
+    "enabled": false,
+    "options": {}
+  },
+  "helmet": {
+    "enabled": false,
+    "options": {}
+  },
+  "rateLimit": {
+    "enabled": false,
+    "options": {}
+  },
+  "metrics": {
+    "enabled": false,
+    "endpoint": "/__metrics"
+  },
+  "telemetry": {
+    "enabled": false
+  },
+  "auth": {
+    "jwt": {
+      "enabled": false
+    },
+    "basic": {
+      "enabled": false
+    }
+  },
+  "plugins": [
+    {
+      "name": "plugin-alpha",
+      "module": "./plugins/load-order-a.plugin.ts",
+      "options": {
+        "greeting": "hello"
+      }
+    },
+    {
+      "name": "plugin-beta",
+      "module": "./plugins/load-order-b.plugin.ts",
+      "options": {
+        "featureFlag": "beta"
+      }
+    }
+  ]
+}

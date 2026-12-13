@@ -1,4 +1,5 @@
 import type { Server as HttpServer } from 'node:http';
+import path from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import rateLimitMiddleware from 'express-rate-limit';
@@ -30,6 +31,7 @@ import {
   validateRuntimeSecurityConfig,
 } from './lib/security/runtime-config';
 import type { AppLogger } from './lib/logger';
+import { PluginRuntime } from './lib/plugins/runtime';
 import { WebSocketManager } from './lib/websocket/websocket-manager';
 import { opsController } from './core/ops/ops-controller';
 
@@ -38,6 +40,7 @@ export type {
   AuthConfig,
   ClusterConfig,
   OpsConfig,
+  PluginConfig,
   SchedulerConfig,
   SchedulerJobConfig,
   WebsocketConfig,
@@ -54,6 +57,11 @@ export type {
 export { HookManager, hookManager, LifecycleHook } from './lib/hooks';
 export type { HookContext } from './lib/hooks';
 export type { AppLogger } from './lib/logger';
+export type {
+  ControllerDefinition,
+  ControllerHandler,
+  HttpMethod,
+} from './lib/controller-loader';
 export {
   AppError,
   BadRequestError,
@@ -65,6 +73,14 @@ export {
   UnauthorizedError,
 } from './lib/errors';
 export { ServiceRegistry } from './lib/services/service-registry';
+export type {
+  ExprestoPlugin,
+  ExprestoPluginCleanup,
+  ExprestoPluginContext,
+  ExprestoPluginSetupResult,
+  PluginHookAccess,
+  PluginServiceAccess,
+} from './lib/plugins/runtime';
 export { signToken, verifyToken } from './lib/security/jwt';
 export type { SupportedHmacAlg } from './lib/security/jwt';
 export type { SchedulerMode, SchedulerModule } from './lib/scheduler/types';
@@ -151,8 +167,11 @@ function installRuntimeProcessHandlers(handlers: RuntimeProcessHandlers): void {
 export async function createServer(configInput: string | AppConfig): Promise<ExprestoRuntime> {
   // Load configuration
   let config: AppConfig;
+  let configDirectory = process.cwd();
   if (typeof configInput === 'string') {
-    config = await loadConfig(configInput);
+    const resolvedConfigPath = path.resolve(configInput);
+    config = await loadConfig(resolvedConfigPath);
+    configDirectory = path.dirname(resolvedConfigPath);
   } else {
     config = configInput;
   }
@@ -234,80 +253,103 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
     attachWebSocketServer(httpServer);
     return httpServer;
   }) as typeof app.listen;
-
-  await hookManager.emit(LifecycleHook.INITIALIZE, ctx);
-  await hookManager.emit(LifecycleHook.STARTUP, ctx);
-  await startScheduler(ctx);
-
-  updateServiceMetrics(Object.keys(services.getAll()));
-
-  await hookManager.emit(LifecycleHook.PRE_INIT, ctx);
-
-  if (metricsEnabled) {
-    app.use(prometheusMiddleware());
-    app.use(createPrometheusRouter(config, logger));
-  }
-
-  app.use(express.json());
-
-  if (corsEnabled) {
-    app.use(cors(config.cors?.options || {}));
-  }
-
-  if (helmetEnabled) {
-    app.use(helmet(config.helmet?.options || {}));
-  }
-
-  if (config.rateLimit?.enabled) {
-    app.use(rateLimitMiddleware(config.rateLimit.options));
-  }
-
-  app.use(otelMiddleware(config, logger));
-
-  // Initialize security provider (e.g. JWT, Basic Auth)
-  // Initialize security provider (JWT, Basic Auth, SECURITY hooks)
   const security = new SecurityProvider(config, logger, hookManager, services, eventBus);
-
-  // Custom middleware hook
-  await hookManager.emit(LifecycleHook.CUSTOM_MIDDLEWARE, ctx);
-
-  // Access log middleware
-  app.use(
-    log4js.connectLogger(logger.access, {
-      level: 'auto',
-      format: ':remote-addr ":method :url" :status :response-time ms',
-    })
+  const pluginRuntime = new PluginRuntime(
+    config,
+    configDirectory,
+    logger,
+    eventBus,
+    hookManager,
+    services
   );
 
-  // Load and register controllers
-  const loader = new ControllerLoader(config.controllersPath, logger, security);
-  await loader.load(app, config.contextRoot);
+  try {
+    await pluginRuntime.loadConfiguredPlugins();
 
-  // Expose routes via ServiceRegistry for ops/introspection
-  services.set('routes', loader.getRegisteredRoutes());
-  updateServiceMetrics(Object.keys(services.getAll()));
+    await hookManager.emit(LifecycleHook.INITIALIZE, ctx);
+    await hookManager.emit(LifecycleHook.STARTUP, ctx);
+    await startScheduler(ctx);
 
-  // Mount consolidated ops endpoints under the contextRoot (e.g. /api/__health, /api/__routes, ...)
-  if (areOpsEnabled(config)) {
-    const opsSecurityMode = getOpsSecurityMode(config);
-    if (opsSecurityMode === 'none') {
-      app.use(config.contextRoot, opsController);
-    } else {
-      app.use(
-        config.contextRoot,
-        security.createMiddleware({
-          mode: opsSecurityMode,
-          controller: '__ops',
-          fullPath: `${config.contextRoot}/__ops`,
-          handlerPath: '__ops',
-          method: 'ALL',
-        }),
-        opsController
-      );
+    updateServiceMetrics(Object.keys(services.getAll()));
+
+    await hookManager.emit(LifecycleHook.PRE_INIT, ctx);
+
+    if (metricsEnabled) {
+      app.use(prometheusMiddleware());
+      app.use(createPrometheusRouter(config, logger));
     }
-  }
 
-  await hookManager.emit(LifecycleHook.POST_INIT, ctx);
+    app.use(express.json());
+
+    if (corsEnabled) {
+      app.use(cors(config.cors?.options || {}));
+    }
+
+    if (helmetEnabled) {
+      app.use(helmet(config.helmet?.options || {}));
+    }
+
+    if (config.rateLimit?.enabled) {
+      app.use(rateLimitMiddleware(config.rateLimit.options));
+    }
+
+    app.use(otelMiddleware(config, logger));
+
+    // Custom middleware hook
+    await hookManager.emit(LifecycleHook.CUSTOM_MIDDLEWARE, ctx);
+
+    // Access log middleware
+    app.use(
+      log4js.connectLogger(logger.access, {
+        level: 'auto',
+        format: ':remote-addr ":method :url" :status :response-time ms',
+      })
+    );
+
+    // Load and register controllers
+    const loader = new ControllerLoader(config.controllersPath, logger, security);
+    await loader.load(app, config.contextRoot, pluginRuntime.getRegisteredControllers());
+
+    // Expose routes via ServiceRegistry for ops/introspection
+    services.set('routes', loader.getRegisteredRoutes());
+    updateServiceMetrics(Object.keys(services.getAll()));
+
+    // Mount consolidated ops endpoints under the contextRoot (e.g. /api/__health, /api/__routes, ...)
+    if (areOpsEnabled(config)) {
+      const opsSecurityMode = getOpsSecurityMode(config);
+      if (opsSecurityMode === 'none') {
+        app.use(config.contextRoot, opsController);
+      } else {
+        app.use(
+          config.contextRoot,
+          security.createMiddleware({
+            mode: opsSecurityMode,
+            controller: '__ops',
+            fullPath: `${config.contextRoot}/__ops`,
+            handlerPath: '__ops',
+            method: 'ALL',
+          }),
+          opsController
+        );
+      }
+    }
+
+    await hookManager.emit(LifecycleHook.POST_INIT, ctx);
+  } catch (error) {
+    try {
+      await pluginRuntime.rollbackLoadedPlugins();
+    } catch (rollbackError) {
+      logger.app.error('Error while rolling back plugins after startup failure', rollbackError);
+    }
+
+    try {
+      await services.shutdownAll();
+    } catch (shutdownError) {
+      logger.app.error('Error while shutting down services after startup failure', shutdownError);
+    }
+
+    throw error;
+  }
 
   // Global error handler (structured JSON) — deferred so tests/consumers can attach routes first
   const errorHandler: express.ErrorRequestHandler = (err, req, res, _next) => {
@@ -412,7 +454,7 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
   const onFatal = (type: string) => (err: unknown) => {
     logger.app.fatal(`${type}:`, err);
     const timer = setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
-    shutdown(type).finally(() => clearTimeout(timer));
+    void shutdown(type).finally(() => clearTimeout(timer));
   };
 
   installRuntimeProcessHandlers({
@@ -440,9 +482,11 @@ const isDirectExecution =
 // This check ensures the server only starts automatically
 // when this file is executed directly via `node`, and not when imported as a module.
 if (isDirectExecution) {
-  // sonar-ignore-next-line typescript:S7785
-  /* v8 ignore next -- @preserve direct CLI bootstrap delegates to tested runtime-cli helper */
-  (async () => {
-    await startConfiguredRuntime(createServer, process.argv[2] || './middleware.config.json');
-  })();
+  /* v8 ignore next 5 -- @preserve direct CLI bootstrap delegates to tested runtime-cli helper */
+  void startConfiguredRuntime(createServer, process.argv[2] || './middleware.config.json').catch(
+    err => {
+      console.error('expresto-server failed to start:', err);
+      process.exit(1);
+    }
+  );
 }
