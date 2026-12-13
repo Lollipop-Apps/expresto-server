@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { withRepoBuildLock } from '../helpers/repo-build-lock';
 
 /**
  * Package 1 gate check: the example app must run against the published
@@ -49,10 +50,13 @@ describe.skipIf(SKIP)('example app (task-api) end to end', () => {
     workDir = fs.mkdtempSync(path.join(tmpRoot, 'example-app-'));
     appDir = path.join(workDir, 'task-api');
 
-    // 1. Build the package and pack it (published surface).
-    run('npm', ['run', 'build'], repoRoot, 180_000);
-    const packOut = run('npm', ['pack', '--pack-destination', workDir], repoRoot, 120_000);
-    const tarball = path.join(workDir, packOut.trim().split('\n').pop()!.trim());
+    // 1. Build the package and pack it (published surface). The lock keeps
+    // this atomic against other suites that rebuild the repo concurrently.
+    const tarball = withRepoBuildLock(repoRoot, () => {
+      run('npm', ['run', 'build'], repoRoot, 180_000);
+      const packOut = run('npm', ['pack', '--pack-destination', workDir], repoRoot, 120_000);
+      return path.join(workDir, packOut.trim().split('\n').pop()!.trim());
+    });
     expect(fs.existsSync(tarball)).toBe(true);
 
     // 2. Copy the example sources (no node_modules/dist/logs).

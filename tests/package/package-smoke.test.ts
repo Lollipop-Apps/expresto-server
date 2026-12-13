@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { withRepoBuildLock } from '../helpers/repo-build-lock';
 
 const repoRoot = path.resolve(__dirname, '../..');
 const tmpRoot = path.join(repoRoot, 'tests', 'tmp');
@@ -60,36 +61,40 @@ function preparePackedConsumerProject(prefix: string): PackedConsumerProject {
   fs.mkdirSync(jobsDir, { recursive: true });
   fs.mkdirSync(logsDir, { recursive: true });
 
-  run('npm', ['run', 'build'], repoRoot, { npm_config_cache: npmCacheDir });
+  // Build and pack must be atomic across test files: tsup cleans dist/ on
+  // every build, and other suites (example app gate) build concurrently.
+  const tarballName = withRepoBuildLock(repoRoot, () => {
+    run('npm', ['run', 'build'], repoRoot, { npm_config_cache: npmCacheDir });
 
-  const dryRunOutput = run(
-    'npm',
-    ['pack', '--dry-run', '--json'],
-    repoRoot,
-    { npm_config_cache: npmCacheDir }
-  );
-  const dryRun = JSON.parse(dryRunOutput) as Array<{
-    files: Array<{ path: string }>;
-  }>;
-  const packedFiles = dryRun[0]?.files.map(file => file.path) ?? [];
+    const dryRunOutput = run(
+      'npm',
+      ['pack', '--dry-run', '--json'],
+      repoRoot,
+      { npm_config_cache: npmCacheDir }
+    );
+    const dryRun = JSON.parse(dryRunOutput) as Array<{
+      files: Array<{ path: string }>;
+    }>;
+    const packedFiles = dryRun[0]?.files.map(file => file.path) ?? [];
 
-  expect(packedFiles).toContain('dist/index.js');
-  expect(packedFiles).toContain('dist/index.mjs');
-  expect(packedFiles).toContain('dist/index.d.ts');
-  expect(packedFiles).toContain('middleware.config.schema.json');
-  expect(packedFiles).toContain('README.md');
-  expect(packedFiles).toContain('LICENSE');
+    expect(packedFiles).toContain('dist/index.js');
+    expect(packedFiles).toContain('dist/index.mjs');
+    expect(packedFiles).toContain('dist/index.d.ts');
+    expect(packedFiles).toContain('middleware.config.schema.json');
+    expect(packedFiles).toContain('README.md');
+    expect(packedFiles).toContain('LICENSE');
 
-  const packOutput = run(
-    'npm',
-    ['pack', '--json', '--pack-destination', packDir],
-    repoRoot,
-    { npm_config_cache: npmCacheDir }
-  );
-  const packed = JSON.parse(packOutput) as Array<{ filename: string }>;
-  const tarballName = packed[0]?.filename;
-
-  expect(tarballName).toBeTruthy();
+    const packOutput = run(
+      'npm',
+      ['pack', '--json', '--pack-destination', packDir],
+      repoRoot,
+      { npm_config_cache: npmCacheDir }
+    );
+    const packed = JSON.parse(packOutput) as Array<{ filename: string }>;
+    const filename = packed[0]?.filename;
+    expect(filename).toBeTruthy();
+    return filename!;
+  });
 
   run('tar', ['-xzf', path.join(packDir, tarballName!), '-C', extractDir], repoRoot);
   fs.cpSync(path.join(extractDir, 'package'), consumerPackageDir, { recursive: true });
