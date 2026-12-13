@@ -28,6 +28,8 @@
     "./middleware.config.schema.json": "./middleware.config.schema.json"
   },
   "files": [
+    "llms.txt",
+    "llms-full.txt",
     "dist/",
     "middleware.config.schema.json",
     "README.md",
@@ -47,7 +49,9 @@
     "test:package": "vitest run tests/package/package-smoke.test.ts",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
-    "sonar:scan": "npx @sonar/scan"
+    "sonar:scan": "npx @sonar/scan",
+    "docs:llms": "node scripts/gen-llms.mjs",
+    "docs:llms:check": "node scripts/gen-llms.mjs --check"
   },
   "author": "Thomas Matzke",
   "license": "MIT",

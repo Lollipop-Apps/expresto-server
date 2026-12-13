@@ -1,3 +1,10 @@
+---
+title: Agent guidelines (framework repo)
+description: Rules for coding agents changing the framework itself - architecture, testing, docs duties. Read before editing this repository.
+group: Repository
+order: 20
+full: false
+---
 
 
 # Expresto – Agent Guidelines
@@ -316,6 +323,13 @@ scheduler.md
 lifecycle-hooks.md
 websocket.md
 ```
+
+Documentation is agent-ready: every page under `docs/` carries YAML
+frontmatter (`title`, `description`, `group`, `order`, `full`) and the
+generated `llms.txt` / `llms-full.txt` ship with the npm package. When adding
+a new doc page, add the frontmatter, register the page in
+`scripts/gen-llms.mjs` (SOURCES), and run `npm run docs:llms`. CI fails on
+stale generated files (`tests/docs/agent-docs.test.ts`).
 
 ---
 

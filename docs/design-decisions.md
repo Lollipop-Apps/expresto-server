@@ -1,3 +1,10 @@
+---
+title: Design decisions (ADR log)
+description: Architecture Decision Records with context and consequences. Read when questioning why something is built the way it is.
+group: Repository
+order: 30
+full: false
+---
 # Expresto Architecture Decisions (ADR)
 
 This document records important architectural decisions made during the

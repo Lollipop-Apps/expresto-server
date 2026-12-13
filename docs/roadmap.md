@@ -1,3 +1,10 @@
+---
+title: Roadmap
+description: Release-readiness packages, execution order, branch workflow for agents. Read before planning framework work.
+group: Repository
+order: 40
+full: false
+---
 # Current Focus
 
 ## Release Readiness Packages

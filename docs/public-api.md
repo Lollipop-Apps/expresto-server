@@ -1,3 +1,10 @@
+---
+title: Public API surface
+description: The complete list of supported package exports for v1.x. Anything not here is internal. Check before importing from expresto-server.
+group: Reference
+order: 10
+full: true
+---
 # Public API
 
 This document defines the supported npm package surface for the first

@@ -1,3 +1,10 @@
+---
+title: Metrics
+description: Built-in metrics endpoint and exposure format. Read for monitoring integration.
+group: Operations
+order: 10
+full: true
+---
 # Metrics and Monitoring
 
 expresto-server includes built-in Prometheus metrics and lightweight OpenTelemetry

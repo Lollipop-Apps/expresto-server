@@ -1,3 +1,10 @@
+---
+title: WebSocket
+description: Socket.IO setup - handshake auth (JWT), getSocketServer(), relaying EventBus events to sockets. Read before touching realtime features.
+group: Features
+order: 40
+full: true
+---
 # WebSocket Support
 
 expresto-server can attach Socket.IO to the same HTTP server as the Express runtime.

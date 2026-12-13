@@ -1,3 +1,10 @@
+---
+title: Configuration
+description: Every middleware.config.json key, defaults, PORT/HOST env overrides, and the JSON schema. Read for any config question.
+group: Core Concepts
+order: 30
+full: true
+---
 # Configuration
 
 expresto-server uses one JSON runtime config. The current minimum supported runtime is

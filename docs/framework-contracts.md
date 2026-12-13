@@ -1,3 +1,10 @@
+---
+title: Framework contracts
+description: Guarantees the framework makes - error shapes, logging, types consumers may rely on. Read when writing code that must survive upgrades.
+group: Reference
+order: 40
+full: true
+---
 # Expresto Framework Contracts
 
 This document defines the supported v1 runtime contracts for expresto-server.

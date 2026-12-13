@@ -1,3 +1,10 @@
+---
+title: Security and auth
+description: JWT and Basic auth configuration, role checks, ops endpoint protection, secret handling. Read for anything touching auth.
+group: Core Concepts
+order: 70
+full: true
+---
 # Security
 
 expresto-server supports route-level authentication via:

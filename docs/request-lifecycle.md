@@ -1,3 +1,10 @@
+---
+title: Request lifecycle
+description: Middleware pipeline order per request (helmet, cors, rate limit, auth, controller, error handling). Read when middleware interaction or auth ordering matters.
+group: Core Concepts
+order: 60
+full: true
+---
 
 
 # Expresto Request Lifecycle

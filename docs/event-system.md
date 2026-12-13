@@ -1,3 +1,10 @@
+---
+title: Event system
+description: EventBus API - publish, subscribe, createEventPayload, plugin subscriptions. Read for any cross-module communication.
+group: Features
+order: 20
+full: true
+---
 # Event System
 
 expresto-server includes an async-first event bus to allow decoupled communication between internal modules and user projects.

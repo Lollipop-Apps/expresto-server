@@ -1,3 +1,10 @@
+---
+title: Example app: task-api
+description: Runnable reference app using only the published package - controllers, JWT/Basic auth, plugin, scheduler job, WebSocket relay, ops. Copy its structure for new apps; run npm run smoke to verify.
+group: Getting Started
+order: 20
+full: true
+---
 # expresto example — task-api
 
 A small but realistic reference app for **expresto-server**. It consumes the

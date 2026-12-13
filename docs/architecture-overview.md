@@ -1,3 +1,10 @@
+---
+title: Architecture overview
+description: How createServer() assembles the runtime and which components exist. Read before non-trivial design decisions.
+group: Core Concepts
+order: 10
+full: true
+---
 
 
 # Expresto Architecture Overview

@@ -1,3 +1,10 @@
+---
+title: Scheduler
+description: Cron jobs via config - job modules, options, run modes, export = rule for CommonJS jobs. Read when adding scheduled work.
+group: Features
+order: 30
+full: true
+---
 # Scheduler
 
 ## Overview

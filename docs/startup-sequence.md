@@ -1,3 +1,10 @@
+---
+title: Startup sequence
+description: Exact ordering of plugin load, INITIALIZE/STARTUP hooks, controller mounting and listen. Read when code must run at a specific boot stage (hook listeners registered after createServer() are too late).
+group: Core Concepts
+order: 20
+full: true
+---
 # Expresto Startup Sequence
 
 This document describes the runtime order implemented by `createServer()` and
