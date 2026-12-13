@@ -262,8 +262,7 @@ export class PluginRuntime {
     for (const { name, instance } of [...plugin.serviceRegistrations].reverse()) {
       try {
         if (this.services.has(name) && this.services.get(name) === instance) {
-          // NOSONAR - services must shut down in reverse registration order
-          await shutdownServiceInstance(name, instance, this.logger);
+          await shutdownServiceInstance(name, instance, this.logger); // NOSONAR - reverse registration order
           this.services.delete(name);
         }
       } catch (error) {
