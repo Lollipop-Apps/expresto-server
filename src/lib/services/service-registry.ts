@@ -9,6 +9,13 @@ type EventBusLike = {
  */
 export class ServiceRegistry {
   private readonly services = new Map<string, unknown>();
+  /**
+   * Namen, die über `register()` als Lifecycle-Services angemeldet wurden.
+   * Nur für diese Einträge erwartet das Registry `shutdown`/`close` und warnt
+   * sonst; über `set()` abgelegte Daten-Snapshots (z. B. die `routes`-Liste)
+   * bleiben bewusst warnfrei.
+   */
+  private readonly lifecycleNames = new Set<string>();
   private readonly eventBus?: EventBusLike;
 
   constructor(eventBus?: EventBusLike) {
@@ -19,19 +26,18 @@ export class ServiceRegistry {
     this.eventBus?.emit(event, createEventPayload('service-registry', context));
   }
 
+  private hasLifecycleMethod(instance: unknown): boolean {
+    return Boolean(
+      instance &&
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (typeof (instance as any).shutdown === 'function' ||
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        typeof (instance as any).close === 'function')
+    );
+  }
+
   private store<T>(name: string, instance: T): void {
     this.services.set(name, instance);
-    if (
-      !(
-        instance &&
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (typeof (instance as any).shutdown === 'function' ||
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          typeof (instance as any).close === 'function')
-      )
-    ) {
-      console.warn(`Service '${name}' does not have shutdown or close method.`);
-    }
   }
 
   /**
@@ -43,12 +49,19 @@ export class ServiceRegistry {
       throw new Error(`Service '${name}' is already registered.`);
     }
     this.store(name, instance);
+    this.lifecycleNames.add(name);
+    if (!this.hasLifecycleMethod(instance)) {
+      console.warn(`Service '${name}' does not have shutdown or close method.`);
+    }
     this.emit('expresto-server.services.registered', { name });
   }
 
   /**
    * Sets a service instance, overwriting existing value if present.
    * This behaves like Map.set and does not throw on duplicates.
+   * Entries added via `set()` are treated as plain values: no lifecycle
+   * warning on registration, silent skip during `shutdownAll()` unless the
+   * value happens to expose `shutdown`/`close` (those are still called).
    */
   set<T>(name: string, instance: T): void {
     const replaced = this.services.has(name);
@@ -79,6 +92,7 @@ export class ServiceRegistry {
    */
   remove(name: string): void {
     const removed = this.services.delete(name);
+    this.lifecycleNames.delete(name);
     this.emit('expresto-server.services.removed', { name, removed });
   }
 
@@ -87,6 +101,7 @@ export class ServiceRegistry {
    */
   delete(name: string): boolean {
     const removed = this.services.delete(name);
+    this.lifecycleNames.delete(name);
     this.emit('expresto-server.services.removed', { name, removed });
     return removed;
   }
@@ -130,8 +145,11 @@ export class ServiceRegistry {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           await (service as any).close();
           this.emit('expresto-server.services.shutdown.success', { name, method });
-        } else {
+        } else if (this.lifecycleNames.has(name)) {
           console.warn(`Service '${name}' does not have shutdown or close method.`);
+          this.emit('expresto-server.services.shutdown.skipped', { name, method });
+        } else {
+          // Plain value entry (e.g. data snapshot) — nothing to shut down.
           this.emit('expresto-server.services.shutdown.skipped', { name, method });
         }
       } catch (err) {
@@ -143,6 +161,7 @@ export class ServiceRegistry {
       }
     }
     this.services.clear();
+    this.lifecycleNames.clear();
     this.emit('expresto-server.services.shutdown.completed', { serviceCount: this.services.size });
   }
 }
