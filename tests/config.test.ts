@@ -11,6 +11,16 @@ describe('Configuration Validation', () => {
     expect(config).toBeDefined();
     expect(config.port).toBe(3000);
     expect(config.auth?.jwt?.algorithm).toBe('HS512');
+    expect(config.plugins).toEqual([
+      {
+        name: 'example-plugin',
+        module: './plugins/example.plugin.js',
+        enabled: true,
+        options: {
+          sample: true,
+        },
+      },
+    ]);
   });
 
   it('throws on invalid config', async () => {

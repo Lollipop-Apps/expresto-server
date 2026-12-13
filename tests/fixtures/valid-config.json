@@ -36,5 +36,15 @@
   },
   "metrics": {
     "endpoint": "/__metrics"
-  }
+  },
+  "plugins": [
+    {
+      "name": "example-plugin",
+      "module": "./plugins/example.plugin.js",
+      "enabled": true,
+      "options": {
+        "sample": true
+      }
+    }
+  ]
 }

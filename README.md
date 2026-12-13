@@ -16,6 +16,7 @@ packaged, and tested today:
 - JWT and Basic Auth
 - lifecycle hooks
 - EventBus and ServiceRegistry primitives
+- config-driven plugin loading with stable hook/event/service/controller primitives
 - Prometheus metrics and OpenTelemetry request tracing
 - attached or standalone scheduler runtime
 - Socket.IO support on the shared HTTP server
@@ -23,7 +24,6 @@ packaged, and tested today:
 The following topics are intentionally not part of the supported v1 scope:
 
 - clustered WebSocket deployments
-- plugin loading and plugin configuration
 
 ## Install
 
@@ -91,6 +91,59 @@ io.on('connection', socket => {
 `getSocketServer()` returns `undefined` when WebSockets are disabled or when the
 runtime has not been attached to an HTTP server with `runtime.app.listen(...)`.
 
+## Plugin System
+
+Plugins are loaded from `config.plugins` before `LifecycleHook.INITIALIZE` runs.
+They receive a stable plugin context built from the documented hook, event, and
+service primitives plus a simple controller registration API.
+
+```json
+{
+  "plugins": [
+    {
+      "name": "audit-plugin",
+      "module": "./dist/plugins/audit.plugin.js",
+      "options": {
+        "channel": "security"
+      }
+    }
+  ]
+}
+```
+
+```ts
+import { LifecycleHook, type ExprestoPlugin } from 'expresto-server';
+
+const auditPlugin: ExprestoPlugin = async ctx => {
+  ctx.eventBus.on('expresto-server.security.authorize', payload => {
+    ctx.logger.app.info('auth event', payload);
+  });
+
+  ctx.hooks.on(LifecycleHook.STARTUP, () => {
+    ctx.logger.app.info(`plugin '${ctx.name}' started`);
+  });
+
+  ctx.registerController({
+    route: '/plugin-info',
+    handlers: [
+      {
+        method: 'get',
+        path: '/',
+        secure: false,
+        handler: (_req, res) => {
+          res.json({ plugin: ctx.name, options: ctx.options });
+        },
+      },
+    ],
+  });
+};
+
+export default auditPlugin;
+```
+
+If plugin setup fails, `createServer()` aborts startup and rolls back plugin
+services, hook registrations, event subscriptions, and registered controllers.
+
 ## Stable Controller Contract
 
 ```ts
@@ -140,13 +193,10 @@ services, JWT helpers, WebSocket access, and error handling.
 - [Service Registry](./docs/service-registry.md)
 - [Scheduler](./docs/scheduler.md)
 - [WebSocket](./docs/websocket.md)
+- [Plugin System](./docs/plugin-system.md)
 - [Metrics](./docs/metrics.md)
 - [Event System](./docs/event-system.md)
 - [Framework Contracts](./docs/framework-contracts.md)
-
-Roadmap-only topics:
-
-- [Plugin System](./docs/plugin-system.md)
 
 Implemented runtime guides:
 
@@ -156,4 +206,4 @@ Implemented runtime guides:
 
 MIT License. See [LICENSE](./LICENSE).
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-03-25_

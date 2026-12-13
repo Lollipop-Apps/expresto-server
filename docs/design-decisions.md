@@ -187,9 +187,13 @@ ServiceRegistry
 
 Plugins simply receive the runtime context and compose these primitives.
 
-For the first supported release, the plugin system remains roadmap-only.
-The current v1 surface exposes the primitives above, but not a stable plugin
-loader or plugin configuration contract.
+The supported first release keeps the contract intentionally small:
+
+- config-driven plugin loading through `plugins[]`
+- ordered startup before `LifecycleHook.INITIALIZE`
+- stable access to EventBus, hooks, services, logger, and config
+- service and simple-controller registration
+- rollback of plugin-owned startup state on failure
 
 Example:
 
@@ -197,6 +201,7 @@ Example:
 export default async function plugin(ctx) {
 
   ctx.eventBus.on("expresto-server.websocket.connected", handler)
+  ctx.registerController({ route: "/plugin", handlers: [...] })
 
 }
 ```

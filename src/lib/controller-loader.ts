@@ -7,7 +7,7 @@ import type { AppLogger } from './logger';
 import type { SecurityProvider, RouteSecurityMeta } from './security';
 import { RouteRegistry } from './routing/route-registry';
 
-type HttpMethod = 'get' | 'post' | 'put' | 'delete' | 'patch' | 'options';
+export type HttpMethod = 'get' | 'post' | 'put' | 'delete' | 'patch' | 'options';
 
 export type ControllerRouteInfo = {
   method: HttpMethod;
@@ -17,7 +17,7 @@ export type ControllerRouteInfo = {
   controller: string; // Dateiname
 };
 
-interface RouteHandler {
+export interface ControllerHandler {
   method: HttpMethod;
   path: string;
   handler: ExtHandler;
@@ -25,9 +25,14 @@ interface RouteHandler {
   middlewares?: ExtHandler[];
 }
 
-interface SimpleController {
+export interface ControllerDefinition {
   route: string;
-  handlers: RouteHandler[];
+  handlers: ControllerHandler[];
+}
+
+export interface RegisteredControllerDefinition {
+  source: string;
+  controller: ControllerDefinition;
 }
 
 interface AdvancedController {
@@ -39,7 +44,7 @@ interface AdvancedController {
   ) => void | Promise<void>;
 }
 
-type ControllerModule = SimpleController | AdvancedController;
+type ControllerModule = ControllerDefinition | AdvancedController;
 
 /**
  * Lädt Controller-Module und registriert deren Routen.
@@ -62,7 +67,7 @@ export class ControllerLoader {
     return 'init' in mod;
   }
 
-  private isSimpleController(mod: ControllerModule): mod is SimpleController {
+  private isSimpleController(mod: ControllerModule): mod is ControllerDefinition {
     return 'handlers' in mod;
   }
 
@@ -81,7 +86,7 @@ export class ControllerLoader {
     contextRoot: string,
     controllerRoute: string,
     file: string,
-    handler: RouteHandler
+    handler: ControllerHandler
   ): void {
     const method = handler.method.toLowerCase() as HttpMethod;
     const fullPath = path.posix.join(contextRoot, controllerRoute, handler.path);
@@ -135,6 +140,20 @@ export class ControllerLoader {
     throw new Error('Controller must export either "init()" or "handlers[]".');
   }
 
+  private async mountController(
+    app: express.Application,
+    contextRoot: string,
+    file: string,
+    mod: ControllerModule
+  ): Promise<void> {
+    const router = express.Router();
+
+    await this.initializeController(mod, router, contextRoot, file);
+
+    app.use(path.posix.join(contextRoot, mod.route), router);
+    this.logger.app.info(`Controller mounted at ${contextRoot}${mod.route}`);
+  }
+
   private async loadControllerModule(
     app: express.Application,
     contextRoot: string,
@@ -146,15 +165,19 @@ export class ControllerLoader {
 
     try {
       const mod = (await import(controllerFile)).default as ControllerModule;
-      const router = express.Router();
-
-      await this.initializeController(mod, router, contextRoot, file);
-
-      app.use(path.posix.join(contextRoot, mod.route), router);
-      this.logger.app.info(`Controller mounted at ${contextRoot}${mod.route}`);
+      await this.mountController(app, contextRoot, file, mod);
     } catch (err) {
       this.logger.app.error(`Failed to load controller ${file}:`, err);
     }
+  }
+
+  private async loadRegisteredController(
+    app: express.Application,
+    contextRoot: string,
+    registered: RegisteredControllerDefinition
+  ): Promise<void> {
+    this.logger.app.debug(`Loading registered controller: ${registered.source}`);
+    await this.mountController(app, contextRoot, registered.source, registered.controller);
   }
 
   private finalizeRouteRegistration(): void {
@@ -177,7 +200,11 @@ export class ControllerLoader {
     }
   }
 
-  async load(app: express.Application, contextRoot: string): Promise<void> {
+  async load(
+    app: express.Application,
+    contextRoot: string,
+    additionalControllers: RegisteredControllerDefinition[] = []
+  ): Promise<void> {
     const fullPath = path.resolve(this.controllerPath);
 
     try {
@@ -191,9 +218,13 @@ export class ControllerLoader {
         await this.loadControllerModule(app, contextRoot, fullPath, file);
       }
 
+      for (const registered of additionalControllers) {
+        await this.loadRegisteredController(app, contextRoot, registered);
+      }
+
       this.finalizeRouteRegistration();
     } catch (err) {
-      this.logger.app.error('Failed to read controller directory:', err);
+      this.logger.app.error('Failed to load controllers:', err);
       throw err;
     }
   }

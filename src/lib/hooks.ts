@@ -87,6 +87,24 @@ export class HookManager {
   }
 
   /**
+   * Remove a previously registered callback for a lifecycle hook.
+   */
+  off(hook: LifecycleHook, callback: HookCallback): void {
+    const list = this.listeners.get(hook);
+    if (!list) {
+      return;
+    }
+
+    const next = list.filter(listener => listener !== callback);
+    if (next.length > 0) {
+      this.listeners.set(hook, next);
+      return;
+    }
+
+    this.listeners.delete(hook);
+  }
+
+  /**
    * Emit a hook with consistent arguments and await all handlers.
    */
   async emit(hook: LifecycleHook, context: HookContext): Promise<void> {

@@ -117,6 +117,21 @@
       }
     },
 
+    "plugins": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["module"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "module": { "type": "string", "minLength": 1 },
+          "enabled": { "type": "boolean" },
+          "options": { "type": "object" }
+        }
+      }
+    },
+
     "scheduler": {
       "type": "object",
       "additionalProperties": false,
