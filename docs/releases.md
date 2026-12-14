@@ -184,7 +184,7 @@ Release gate:
 
 ## 1.1.0-beta.1
 
-Status: staged in-tree, pending npm publish
+Status: published to npm on 2026-12-13 (`beta` dist-tag)
 
 Goal: publish the tree that resulted from the Package 3 merge and the
 post-merge review, plus the Package 1 example app, as the next installable
@@ -214,8 +214,8 @@ Release gate:
 
 - full test suite, lint, and build green
 - example app smoke script green against the packed package
-- publish `1.1.0-beta.1` to npm so `examples/task-api` installs from the
-  registry as designed
+- [x] published: `1.1.0-beta.1` on npm (2FA staged publishing, approved
+  2026-12-13); `examples/task-api` installs from the registry as designed
 
 ## 1.1.0
 
