@@ -128,11 +128,19 @@ into error payloads; otherwise the field stays empty.
 
 ---
 
-# Step 4 — Security Hooks
+# Step 4 — Security Pipeline
 
-Before executing the controller logic, the `SecurityProvider` authenticates
-and then the `LifecycleHook.SECURITY` hook pipeline runs (it runs for every
-matched route, including public ones).
+Before executing the controller logic, the `SecurityProvider` runs its hook
+pipeline:
+
+```
+beforeAuth (secured routes only)
+  → authenticate (basic / jwt)
+  → afterAuth (secured routes only)
+  → beforeAuthorize (every matched route, incl. public)
+  → SECURITY hooks (every matched route, incl. public)
+  → afterAuthorize (every matched route, incl. public)
+```
 
 Typical responsibilities:
 
@@ -161,6 +169,10 @@ attach user to request context
 Failure status codes:
 
 - missing or invalid credentials → `401 Unauthorized`
+- rejection by a pipeline hook → the thrown `HttpError` status; hook errors
+  without an explicit status fail closed with `401` (auth stages
+  `beforeAuth`/`afterAuth`) or `403` (authorize stages
+  `beforeAuthorize`/`afterAuthorize`)
 - rejection by a `SECURITY` hook → `403 Forbidden`
 - security mode required but not configured (fail-closed) → `503`
 

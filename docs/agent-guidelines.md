@@ -209,11 +209,18 @@ plus the lifecycle hook system.
 Authorization pipeline:
 
 ```
-SecurityProvider middleware (per secure route)
+SecurityProvider middleware (per matched route)
+  → beforeAuth (secured routes only, can reject with 401)
   → authenticate (basic / jwt)
+  → afterAuth (secured routes only, observer)
+  → beforeAuthorize (every matched route, incl. public ones, can reject with 403)
   → LifecycleHook.SECURITY (runs for every matched route, including public ones)
+  → afterAuthorize (every matched route, incl. public ones, observer)
   → controller handler
 ```
+
+Pipeline hook errors reject the request fail-closed (`401` auth stages,
+`403` authorize stages); see docs/lifecycle-hooks.md.
 
 Authorization events may be emitted:
 

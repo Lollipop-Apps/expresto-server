@@ -616,7 +616,9 @@ expresto-server.websocket.disconnected
 # Security System
 
 Authentication and authorization are implemented by the `SecurityProvider`
-plus the `LifecycleHook.SECURITY` pipeline and controller metadata.
+plus the security hook pipeline (`beforeAuth` → authenticate → `afterAuth` →
+`beforeAuthorize` → `LifecycleHook.SECURITY` → `afterAuthorize`) and
+controller metadata.
 
 HTTP authentication sources:
 
@@ -1390,11 +1392,19 @@ into error payloads; otherwise the field stays empty.
 
 ---
 
-# Step 4 — Security Hooks
+# Step 4 — Security Pipeline
 
-Before executing the controller logic, the `SecurityProvider` authenticates
-and then the `LifecycleHook.SECURITY` hook pipeline runs (it runs for every
-matched route, including public ones).
+Before executing the controller logic, the `SecurityProvider` runs its hook
+pipeline:
+
+```
+beforeAuth (secured routes only)
+  → authenticate (basic / jwt)
+  → afterAuth (secured routes only)
+  → beforeAuthorize (every matched route, incl. public)
+  → SECURITY hooks (every matched route, incl. public)
+  → afterAuthorize (every matched route, incl. public)
+```
 
 Typical responsibilities:
 
@@ -1423,6 +1433,10 @@ attach user to request context
 Failure status codes:
 
 - missing or invalid credentials → `401 Unauthorized`
+- rejection by a pipeline hook → the thrown `HttpError` status; hook errors
+  without an explicit status fail closed with `401` (auth stages
+  `beforeAuth`/`afterAuth`) or `403` (authorize stages
+  `beforeAuthorize`/`afterAuthorize`)
 - rejection by a `SECURITY` hook → `403 Forbidden`
 - security mode required but not configured (fail-closed) → `503`
 
@@ -1743,17 +1757,39 @@ This keeps existing middleware and controller conventions working.
 
 ## Security Hooks and Events
 
-The `LifecycleHook.SECURITY` pipeline runs for every matched request inside
-the security middleware — after authentication on secure routes, and directly
-on public routes — so applications can apply additional authorization checks
-regardless of the route's security mode.
+The security middleware runs a fixed hook pipeline for every matched
+request:
 
-The framework emits:
+```
+beforeAuth → authenticate → afterAuth → beforeAuthorize → SECURITY → afterAuthorize
+```
 
-- `expresto-server.security.authorize`
+- `beforeAuth` and `afterAuth` run only on secured routes (`secure: 'basic'`
+  or `'jwt'`): `beforeAuth` before credential validation, `afterAuth` after
+  successful authentication with `req.auth` set.
+- `beforeAuthorize`, the existing `SECURITY` hooks, and `afterAuthorize` run
+  for every matched route, including public ones (`secure: false`), so
+  applications can apply additional authorization checks regardless of the
+  route's security mode.
 
-Payloads include the route mode, path, method, and whether access was allowed
-or denied.
+Blocking and fail-closed semantics:
+
+- A hook blocks by throwing an `HttpError`; its status becomes the response
+  status. `beforeAuth` typically answers `401`, `beforeAuthorize` typically
+  `403`.
+- A hook may also answer on the response itself; the pipeline then stops and
+  the request never reaches the controller.
+- Any other error thrown by a pipeline hook rejects the request fail-closed:
+  `401 Unauthorized` for the auth stages (`beforeAuth`/`afterAuth`),
+  `403 Forbidden` for the authorize stages (`beforeAuthorize`/`afterAuthorize`).
+  No hook failure path ever passes the request through.
+
+The framework emits `expresto-server.security.authorize` once per matched
+request as the final authorization decision event: `result: "allowed"` after
+the full pipeline passed, `result: "denied"` (with `status` and `error`) when
+authentication, a pipeline hook, or a hook failure denied the request.
+Payloads include the route mode, path, method, route, and controller. See
+[event-catalog.md](event-catalog.md).
 
 ---
 
@@ -1783,7 +1819,7 @@ Example:
 
 ---
 
-_Last updated: 2026-03-15_
+_Last updated: 2026-12-23_
 
 ---
 
@@ -3356,6 +3392,24 @@ Supported `HookManager` instance methods:
 | `off(hook, callback)`      | Remove a previously registered hook callback      |
 | `emit(hook, context)`      | Run all callbacks for a hook and await completion |
 
+Security hook pipeline (request-scoped, fail-closed; see
+[lifecycle-hooks.md](lifecycle-hooks.md) and
+[security.md](security.md)):
+
+- `LifecycleHook.BEFORE_AUTH` — before credential validation on secured
+  routes; blocking answers `401`
+- `LifecycleHook.AFTER_AUTH` — after successful authentication on secured
+  routes (observer; failures still reject with `401`)
+- `LifecycleHook.BEFORE_AUTHORIZE` — before the final authorization decision
+  on every matched route, including public ones; blocking answers `403`
+- `LifecycleHook.AFTER_AUTHORIZE` — after the decision passed, before the
+  controller (observer; failures still reject with `403`)
+
+For these hooks the `HookContext` additionally carries `response` (the
+Express response). Throwing an `HttpError` uses its status; any other error
+fails closed with the stage fallback (`401`/`403`). The final decision is
+emitted as the `expresto-server.security.authorize` event.
+
 Typical usage with the shared `hookManager`:
 
 ```ts
@@ -3741,7 +3795,7 @@ release:
 If one of these areas becomes supported later, it should first be added to this
 document and to the versioning policy.
 
-_Last updated: 2026-03-25_
+_Last updated: 2026-12-23_
 
 ---
 
@@ -4129,7 +4183,15 @@ error.
 
 ### expresto-server.security.authorize
 
-Emitted when an authorization check occurs.
+Emitted once per matched request as the final authorization decision of the
+security hook pipeline (`beforeAuth` → authenticate → `afterAuth` →
+`beforeAuthorize` → `SECURITY` → `afterAuthorize`).
+
+`result: "allowed"` means the full pipeline passed and the request is handed
+to the controller. `result: "denied"` covers failed authentication, a blocking
+pipeline hook (thrown `HttpError`), a failing pipeline hook (fail-closed), and
+a hook that answered on the response itself (then `status` is the sent status
+code and `error` is `handled by security hook response`).
 
 Payload:
 
@@ -4403,19 +4465,57 @@ down.
 | `CUSTOM_MIDDLEWARE` | After framework middleware and security provider setup, before routes | Register custom middleware that should run before controllers |
 | `POST_INIT` | After controllers, route registry, and ops endpoints are mounted | Final readiness checks, startup logging, route introspection |
 | `SHUTDOWN` | During graceful shutdown, after scheduler stop begins and before service shutdown | Cleanup work that should run before registry teardown |
-| `SECURITY` | Per matched request inside the security pipeline — including public (`secure: false`) routes, where no authentication has run | Custom authorization checks |
+| `SECURITY` | Per matched request inside the security pipeline — after authentication on secure routes, including public (`secure: false`) routes, where no authentication has run | Custom authorization checks |
+| `BEFORE_AUTH` | Per secured request (`secure: 'basic'`/`'jwt'`), before credential validation | Pre-auth guards: IP allow/deny lists, tenant checks, custom early rejections |
+| `AFTER_AUTH` | Per secured request, immediately after successful authentication (`req.auth` is set) | Audit logging of identities, session bookkeeping |
+| `BEFORE_AUTHORIZE` | Per matched request (also public routes), before the final authorization decision and before `SECURITY` hooks | Resource-level block rules, feature gates, rate policies |
+| `AFTER_AUTHORIZE` | Per matched request, after the authorization decision passed, directly before the controller handler | Audit logging of successful decisions |
+
+## Security Hook Pipeline
+
+Request-scoped security hooks run in this fixed order inside the
+`SecurityProvider` middleware:
+
+```
+beforeAuth        (secured routes only, before credential validation)
+  → authenticate  (JWT / Basic, framework-internal)
+  → afterAuth     (secured routes only, req.auth is set)
+  → beforeAuthorize (every matched route, incl. public)
+  → SECURITY hooks  (every matched route, incl. public)
+  → afterAuthorize  (every matched route, incl. public)
+  → controller handler
+```
+
+Blocking semantics per stage:
+
+- A hook blocks by throwing an `HttpError`; its status becomes the response
+  status (e.g. `beforeAuth` throwing `HttpError(401, 'blocked')` answers 401).
+- Alternatively a hook may answer on `ctx.response` itself (set status, send
+  body). Once the response has started, the pipeline stops and the request
+  never reaches the controller; the `expresto-server.security.authorize`
+  event then reports `result: "denied"` with the sent status code.
+- Any other error thrown by a security pipeline hook rejects the request
+  fail-closed with the stage's fallback status: `401 Unauthorized` for
+  `beforeAuth`/`afterAuth`, `403 Forbidden` for
+  `beforeAuthorize`/`afterAuthorize`. No hook error ever lets the request
+  pass.
+- `afterAuth` and `afterAuthorize` are observer stages: they are not expected
+  to block, but they still fail closed if they throw.
 
 ## Hook Context
 
 Hook handlers receive a `HookContext` with:
 
-- `app`: the Express app being assembled (not present in `SECURITY` hook
+- `app`: the Express app being assembled (not present in request-scoped hook
   invocations, which run per request)
 - `config`: the validated runtime config
 - `logger`: the framework logger bundle
 - `eventBus`: the EventBus instance
 - `services`: the ServiceRegistry
-- `request`: present only for request-scoped hooks such as `SECURITY`
+- `request`: present only for request-scoped hooks such as `SECURITY` and the
+  security pipeline hooks
+- `response`: present only for request-scoped security hooks (`SECURITY`,
+  `BEFORE_AUTH`, `AFTER_AUTH`, `BEFORE_AUTHORIZE`, `AFTER_AUTHORIZE`)
 
 ## Registering a Hook
 
@@ -4446,8 +4546,12 @@ hookManager.on(LifecycleHook.PRE_INIT, async (ctx) => {
   abort the current startup or shutdown flow.
 - Errors in `CUSTOM_MIDDLEWARE` are logged but do not abort bootstrap.
 - `SECURITY` hook failures reject the current request.
+- Security pipeline hook failures (`beforeAuth`, `afterAuth`,
+  `beforeAuthorize`, `afterAuthorize`) reject the current request fail-closed
+  with the thrown `HttpError` status, or with `401`/`403` fallback statuses as
+  described in the Security Hook Pipeline section.
 
-_Last updated: 2026-03-15_
+_Last updated: 2026-12-23_
 
 ---
 
@@ -4507,6 +4611,10 @@ Supported lifecycle hooks:
 - `LifecycleHook.POST_INIT`
 - `LifecycleHook.SHUTDOWN`
 - `LifecycleHook.SECURITY`
+- `LifecycleHook.BEFORE_AUTH`
+- `LifecycleHook.AFTER_AUTH`
+- `LifecycleHook.BEFORE_AUTHORIZE`
+- `LifecycleHook.AFTER_AUTHORIZE`
 
 Hook handlers receive a `HookContext` with:
 

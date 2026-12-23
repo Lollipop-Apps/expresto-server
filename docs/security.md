@@ -106,17 +106,39 @@ This keeps existing middleware and controller conventions working.
 
 ## Security Hooks and Events
 
-The `LifecycleHook.SECURITY` pipeline runs for every matched request inside
-the security middleware — after authentication on secure routes, and directly
-on public routes — so applications can apply additional authorization checks
-regardless of the route's security mode.
+The security middleware runs a fixed hook pipeline for every matched
+request:
 
-The framework emits:
+```
+beforeAuth → authenticate → afterAuth → beforeAuthorize → SECURITY → afterAuthorize
+```
 
-- `expresto-server.security.authorize`
+- `beforeAuth` and `afterAuth` run only on secured routes (`secure: 'basic'`
+  or `'jwt'`): `beforeAuth` before credential validation, `afterAuth` after
+  successful authentication with `req.auth` set.
+- `beforeAuthorize`, the existing `SECURITY` hooks, and `afterAuthorize` run
+  for every matched route, including public ones (`secure: false`), so
+  applications can apply additional authorization checks regardless of the
+  route's security mode.
 
-Payloads include the route mode, path, method, and whether access was allowed
-or denied.
+Blocking and fail-closed semantics:
+
+- A hook blocks by throwing an `HttpError`; its status becomes the response
+  status. `beforeAuth` typically answers `401`, `beforeAuthorize` typically
+  `403`.
+- A hook may also answer on the response itself; the pipeline then stops and
+  the request never reaches the controller.
+- Any other error thrown by a pipeline hook rejects the request fail-closed:
+  `401 Unauthorized` for the auth stages (`beforeAuth`/`afterAuth`),
+  `403 Forbidden` for the authorize stages (`beforeAuthorize`/`afterAuthorize`).
+  No hook failure path ever passes the request through.
+
+The framework emits `expresto-server.security.authorize` once per matched
+request as the final authorization decision event: `result: "allowed"` after
+the full pipeline passed, `result: "denied"` (with `status` and `error`) when
+authentication, a pipeline hook, or a hook failure denied the request.
+Payloads include the route mode, path, method, route, and controller. See
+[event-catalog.md](event-catalog.md).
 
 ---
 
@@ -146,4 +168,4 @@ Example:
 
 ---
 
-_Last updated: 2026-03-15_
+_Last updated: 2026-12-23_

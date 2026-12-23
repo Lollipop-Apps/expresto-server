@@ -638,6 +638,71 @@ so the counter was always `0`.
 
 ---
 
+# ADR-014 — Security Hook Pipeline: beforeAuth/afterAuth/beforeAuthorize/afterAuthorize
+
+## Context
+
+The roadmap's security package (roadmap section 6) called for a supported
+hook pipeline around authentication and authorization. Until now the
+security middleware had exactly one extension point,
+`LifecycleHook.SECURITY`, which runs per matched request after
+authentication. That is enough for custom role/claim checks, but apps could
+not:
+
+- reject a request before credentials are even parsed (e.g. IP allow/deny
+  lists),
+- observe successful authentication (who authenticated when) separately
+  from the authorization decision,
+- run resource-level block rules ahead of the existing `SECURITY` checks,
+
+and had no documented failure semantics for hook errors. The authorization
+event `expresto-server.security.authorize` already existed but was only
+thinly specified in the catalog.
+
+## Decision
+
+1. Four additive `LifecycleHook` values extend the per-request pipeline:
+   `BEFORE_AUTH` (secured routes, before credential validation),
+   `AFTER_AUTH` (secured routes, after successful authentication),
+   `BEFORE_AUTHORIZE` (every matched route, before the final decision),
+   `AFTER_AUTHORIZE` (every matched route, before the controller). Fixed
+   order: `beforeAuth` → authenticate → `afterAuth` → `beforeAuthorize` →
+   `SECURITY` → `afterAuthorize`. The existing `SECURITY` hook keeps its
+   position and behavior unchanged; apps without registered hooks behave
+   exactly as before.
+2. `HookContext` gains an optional `response` field, present for all
+   request-scoped security hooks, so handlers can inspect or answer the
+   response.
+3. Blocking contract: a hook throws an `HttpError` and its status becomes
+   the response status. A hook may also answer on `res` itself; once the
+   response has started, the pipeline stops and `next()` is never called —
+   the request never reaches the controller.
+4. Fail-closed contract: any other error thrown by a pipeline hook rejects
+   the request with the stage fallback status — `401 Unauthorized` for the
+   auth stages, `403 Forbidden` for the authorize stages. There is no code
+   path where a hook error passes the request through.
+5. `expresto-server.security.authorize` is contractually the single final
+   authorization decision event per matched request: `allowed` after the
+   full pipeline passed, `denied` (with `status`/`error`) otherwise,
+   including hook-caused denials and self-answered hook responses.
+
+## Consequences
+
+- Apps get typed extension points at every security stage without touching
+  framework middleware ordering; the event stays the one audit trail of
+  decisions.
+- The contract is purely additive (new enum values, optional context field),
+  so minor-version compatible per the versioning policy; existing tests for
+  hook-less behavior remain the compatibility gate.
+- Observer stages (`afterAuth`/`afterAuthorize`) fail closed like the
+  blocking ones: an app that logs in a hook must keep the hook cheap and
+  error-free, which is the honest trade-off for "no hook failure lets a
+  request through".
+- WebSocket handshake authentication is unchanged; it does not run this
+  pipeline (HTTP request scope only).
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:
