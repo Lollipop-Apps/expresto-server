@@ -171,21 +171,21 @@ workloads.
 
 Checklist:
 
-- [ ] Extend the scheduler config/schema for per-job timeout, retry, and backoff
+- [x] Extend the scheduler config/schema for per-job timeout, retry, and backoff
       behavior.
-- [ ] Implement timeout handling and retry execution with clear event emission.
-- [ ] Define a leader-election or lock-provider contract for multi-instance job
+- [x] Implement timeout handling and retry execution with clear event emission.
+- [x] Define a leader-election or lock-provider contract for multi-instance job
       coordination.
-- [ ] Add tests for timeout expiry, retry exhaustion, backoff behavior, and
+- [x] Add tests for timeout expiry, retry exhaustion, backoff behavior, and
       leader-only execution.
-- [ ] Update `docs/scheduler.md`, `docs/configuration.md`, and event
+- [x] Update `docs/scheduler.md`, `docs/configuration.md`, and event
       documentation.
 
 Verification:
 
-- [ ] Timeout and retry behavior is deterministic in tests
-- [ ] Scheduler events cover new reliability outcomes
-- [ ] Multi-instance coordination is either implemented or explicitly deferred
+- [x] Timeout and retry behavior is deterministic in tests
+- [x] Scheduler events cover new reliability outcomes
+- [x] Multi-instance coordination is either implemented or explicitly deferred
 
 ### Package 6 — Ops and Health Maturity
 

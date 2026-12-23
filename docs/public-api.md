@@ -75,6 +75,9 @@ Stable config and authoring types:
 - `PluginConfig`
 - `SchedulerConfig`
 - `SchedulerJobConfig`
+- `SchedulerJobBackoffConfig`
+- `SchedulerBackoffMode`
+- `SchedulerLockProvider`
 - `WebsocketConfig`
 - `ExprestoRuntime`
 - `ControllerDefinition`
@@ -557,6 +560,23 @@ const cleanupJob: SchedulerModule = {
 };
 
 export default cleanupJob;
+```
+
+Per-job reliability (`timeout`, `retry`, `backoff`) and the
+`scheduler.lockProvider` contract are configured, not coded into the job —
+see [Scheduler](./scheduler.md). Lock provider authoring example:
+
+```ts
+import type { SchedulerLockProvider } from 'expresto-server';
+
+const redisLock: SchedulerLockProvider = {
+  id: 'redis-lock',
+  async isLeader() {
+    return true; // delegate to your leader election
+  },
+};
+
+export default redisLock;
 ```
 
 Schema resolution example:

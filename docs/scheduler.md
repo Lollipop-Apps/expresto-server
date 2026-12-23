@@ -26,12 +26,21 @@ Supported modes:
     "enabled": true,
     "mode": "attached",
     "timezone": "Europe/Berlin",
+    "lockProvider": "app-lock",
     "jobs": {
       "cleanup": {
         "enabled": true,
         "cron": "*/5 * * * *",
         "module": "./dist/jobs/cleanup.job.js",
         "options": { "maxAgeMinutes": 60 }
+      },
+      "report": {
+        "enabled": true,
+        "cron": "*/15 * * * *",
+        "module": "./dist/jobs/report.job.js",
+        "timeout": 30000,
+        "retry": 3,
+        "backoff": { "mode": "exponential", "baseMs": 500, "maxMs": 8000 }
       }
     }
   }
@@ -66,15 +75,93 @@ export default cleanupJob;
 Note: if your job is TypeScript compiled to CommonJS, use `export = cleanupJob`
 instead — see "Module Export Shape" in [controllers.md](./controllers.md).
 
+## Reliability: Timeout, Retry, Backoff
+
+Each job supports per-run reliability controls:
+
+| Key       | Type                              | Meaning                                                        |
+| --------- | --------------------------------- | -------------------------------------------------------------- |
+| `timeout` | integer ms (≥ 1)                  | Per-attempt execution limit                                     |
+| `retry`   | integer (≥ 0)                     | Extra attempts after the first failed attempt                   |
+| `backoff` | `{ mode?, baseMs, maxMs? }`       | Delay between attempts; `mode` is `fixed` (default) or `exponential` |
+
+Semantics:
+
+- A run executes at most `1 + retry` attempts. Every attempt emits
+  `expresto-server.scheduler.job.start` with `attempt` / `maxAttempts`.
+- `timeout` applies per attempt. When it expires, the attempt counts as
+  failed with `cause: "timeout"`, the event
+  `expresto-server.scheduler.job.timeout` is emitted, and the reentrancy
+  guard is released — a hung job never blocks later cron triggers even
+  though JavaScript cannot forcibly kill the abandoned promise. Design job
+  bodies idempotently because an abandoned attempt may still be running.
+- A failed attempt with retries left emits
+  `expresto-server.scheduler.job.retry` (with `delayMs` and `cause`) and
+  waits the backoff delay. `fixed` waits `baseMs` every time; `exponential`
+  waits `baseMs * 2^(attempt - 1)`, capped at `maxMs` when set.
+- When all attempts are exhausted, a single `expresto-server.scheduler.job.error`
+  event carries `exhausted: true`, `attempts`, and the last `cause`
+  (`"error"` or `"timeout"`). A job without `retry` emits the same event with
+  `exhausted: false`.
+- The schema requires `retry` whenever `backoff` is configured, so a
+  backoff can never be silently ineffective.
+
+## Lock / Leader Contract
+
+For multi-instance deployments, `leaderOnly` jobs are gated by a public
+lock-provider contract instead of process-local guessing:
+
+```ts
+import type { SchedulerLockProvider } from 'expresto-server';
+
+const lock: SchedulerLockProvider = {
+  id: 'redis-lock',
+  async isLeader() {
+    return myRedisLockHolder.isLeader(); // whatever "leader" means for your infra
+  },
+};
+
+export = lock;
+```
+
+Contract rules:
+
+- Set `scheduler.lockProvider` to a ServiceRegistry key or a module path.
+  Resolution follows exactly the same rules as `scheduler.jobs.<name>.module`
+  (see "Job Resolution"): registry first, then module-path import.
+- The provider must be resolvable when the scheduler starts. That is the case
+  for providers registered by plugins (plugins load before the scheduler) or
+  by `LifecycleHook.STARTUP` listeners, and for providers referenced as module
+  paths. A provider that cannot be resolved or does not implement the
+  contract aborts scheduler startup with
+  `expresto-server.scheduler.startup_error` (`reason: "lock_provider_unresolved"`).
+- Before every trigger of a `leaderOnly` job the scheduler calls
+  `isLeader()`. While it returns `false`, the run is skipped with
+  `expresto-server.scheduler.job.skipped` (`reason: "not_leader"`).
+- `leaderOnly` without a configured provider keeps the documented
+  single-instance behavior: the job runs on every instance. Configure a
+  provider whenever more than one instance starts an attached scheduler.
+- Cluster mode is orthogonal: the clustered CLI bootstrap already prevents
+  non-leader workers from starting the attached scheduler at all
+  (see "Cluster interaction" below). A lock provider adds application-level
+  election on top, e.g. across hosts.
+
+The framework ships no lock backend on purpose; leader election is
+infrastructure (Redis, ZooKeeper, DB lease, …). The contract only standardizes
+how the scheduler asks "am I the leader?".
+
 ## Runtime Behavior
 
 - Scheduler startup happens immediately after `LifecycleHook.STARTUP`.
 - Jobs are registered once during bootstrap and started with `node-cron`.
 - Each job has a reentrancy guard, so the same job is not executed in parallel.
-- `leaderOnly` jobs are skipped when the scheduler was constructed with a
-  `leaderCheck` callback. The standard `createServer()`/CLI bootstrap does not
-  pass one; cluster leader selection is handled one level up (non-leader
-  workers do not start the attached scheduler at all).
+  A timed-out attempt releases the guard, so a hung job cannot wedge later
+  triggers.
+- `leaderOnly` jobs consult the configured `scheduler.lockProvider`
+  (see "Lock / Leader Contract" above). The standard `createServer()`/CLI
+  bootstrap without a `lockProvider` performs no leader check; cluster leader
+  selection is handled one level up (non-leader workers do not start the
+  attached scheduler at all).
 - Scheduler shutdown cancels all registered tasks before service shutdown.
 
 Cluster interaction:
@@ -100,14 +187,14 @@ Standalone note:
 
 Lifecycle events:
 
-| Event                                     | Meaning                                 |
-| ----------------------------------------- | --------------------------------------- |
-| `expresto-server.scheduler.disabled`      | Scheduler was intentionally not started |
-| `expresto-server.scheduler.starting`      | Scheduler bootstrap began               |
-| `expresto-server.scheduler.started`       | Scheduler finished registration         |
-| `expresto-server.scheduler.startup_error` | Scheduler bootstrap failed              |
-| `expresto-server.scheduler.stopping`      | Scheduler shutdown began                |
-| `expresto-server.scheduler.stopped`       | Scheduler shutdown completed            |
+| Event                                       | Meaning                                       |
+| ------------------------------------------- | --------------------------------------------- |
+| `expresto-server.scheduler.disabled`        | Scheduler was intentionally not started       |
+| `expresto-server.scheduler.starting`        | Scheduler bootstrap began                     |
+| `expresto-server.scheduler.started`         | Scheduler finished registration               |
+| `expresto-server.scheduler.startup_error`   | Scheduler bootstrap failed                    |
+| `expresto-server.scheduler.stopping`        | Scheduler shutdown began                      |
+| `expresto-server.scheduler.stopped`         | Scheduler shutdown completed                  |
 
 Lifecycle `reason` values currently include:
 
@@ -115,6 +202,7 @@ Lifecycle `reason` values currently include:
 - `cluster_bootstrap_required`
 - `cluster_worker_non_leader`
 - `initialization_failed`
+- `lock_provider_unresolved`
 
 (`standalone_with_cluster` exists as a legacy reason value but is unreachable
 through the standard bootstrap, because cluster validation rejects the
@@ -122,15 +210,17 @@ combination before the scheduler runs.)
 
 Execution events:
 
-| Event                                       | Meaning                              |
-| ------------------------------------------- | ------------------------------------ |
-| `expresto-server.scheduler.job.start`       | A cron job started                   |
-| `expresto-server.scheduler.job.success`     | A cron job finished successfully     |
-| `expresto-server.scheduler.job.error`       | A cron job failed                    |
-| `expresto-server.scheduler.job.skipped`     | A cron job was skipped               |
-| `expresto-server.scheduler.timeout.start`   | A timeout task started               |
-| `expresto-server.scheduler.timeout.success` | A timeout task finished successfully |
-| `expresto-server.scheduler.timeout.error`   | A timeout task failed                |
+| Event                                       | Meaning                                       |
+| ------------------------------------------- | --------------------------------------------- |
+| `expresto-server.scheduler.job.start`       | An attempt started (`attempt`, `maxAttempts`) |
+| `expresto-server.scheduler.job.success`     | A run finished successfully (`attempt`, `attempts`) |
+| `expresto-server.scheduler.job.timeout`     | An attempt exceeded its `timeout`             |
+| `expresto-server.scheduler.job.retry`       | A failed attempt is retried after `delayMs`   |
+| `expresto-server.scheduler.job.error`       | A run failed; `exhausted` marks retry exhaustion |
+| `expresto-server.scheduler.job.skipped`     | A cron job was skipped (`running` / `not_leader`) |
+| `expresto-server.scheduler.timeout.start`   | A timeout task started                        |
+| `expresto-server.scheduler.timeout.success` | A timeout task finished successfully          |
+| `expresto-server.scheduler.timeout.error`   | A timeout task failed                         |
 
 ## Logging
 
@@ -138,4 +228,4 @@ Execution events:
 - Each job can use the same logger through `ctx.logger`
 - EventBus integration is optional; without an EventBus, jobs still run
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-12-23_

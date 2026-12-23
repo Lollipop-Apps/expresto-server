@@ -50,6 +50,21 @@
         "options": {
           "maxAgeMinutes": 30
         }
+      },
+      "resilience": {
+        "enabled": true,
+        "cron": "*/1 * * * *",
+        "module": "./dist/jobs/resilience.job.js",
+        "timeout": 5000,
+        "retry": 2,
+        "backoff": {
+          "mode": "exponential",
+          "baseMs": 500,
+          "maxMs": 2000
+        },
+        "options": {
+          "failFirst": 1
+        }
       }
     }
   },

@@ -3,7 +3,12 @@ import { resolveClusterRuntimeInfo } from '../cluster/context';
 import { createEventPayload } from '../events';
 import type { HookContext } from '../hooks';
 import { SchedulerService } from './scheduler-service';
-import type { SchedulerConfig, SchedulerJobConfig, SchedulerModule } from './types';
+import type {
+  SchedulerConfig,
+  SchedulerJobConfig,
+  SchedulerLockProvider,
+  SchedulerModule,
+} from './types';
 
 function isSchedulerModule(value: unknown): value is SchedulerModule {
   return (
@@ -13,6 +18,15 @@ function isSchedulerModule(value: unknown): value is SchedulerModule {
     typeof value.id === 'string' &&
     'run' in value &&
     typeof value.run === 'function'
+  );
+}
+
+function isSchedulerLockProvider(value: unknown): value is SchedulerLockProvider {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'isLeader' in value &&
+    typeof (value as { isLeader?: unknown }).isLeader === 'function'
   );
 }
 
@@ -52,6 +66,37 @@ async function resolveSchedulerModule(
   }
 
   return job;
+}
+
+/**
+ * Lock-/Leader-Contract-Auflösung (docs/scheduler.md → "Lock / Leader Contract"):
+ * gleicher Auflösungsweg wie Job-Module — erst ServiceRegistry-Key, dann Modulpfad.
+ */
+async function resolveSchedulerLockProvider(
+  ctx: HookContext,
+  key: string
+): Promise<SchedulerLockProvider> {
+  if (ctx.services.has(key)) {
+    const service = ctx.services.get<unknown>(key);
+    if (!isSchedulerLockProvider(service)) {
+      throw new Error(
+        `[Scheduler] lockProvider service "${key}" does not implement the SchedulerLockProvider contract`
+      );
+    }
+    return service;
+  }
+
+  const specifier = path.isAbsolute(key) ? key : path.resolve(key);
+  const mod = await import(/* @vite-ignore */ specifier);
+  const provider = mod.default ?? mod;
+
+  if (!isSchedulerLockProvider(provider)) {
+    throw new Error(
+      `[Scheduler] lockProvider module "${key}" does not export a valid SchedulerLockProvider`
+    );
+  }
+
+  return provider;
 }
 
 export async function startScheduler(ctx: HookContext): Promise<void> {
@@ -123,7 +168,30 @@ export async function startScheduler(ctx: HookContext): Promise<void> {
     })
   );
 
-  const scheduler = new SchedulerService(schedCfg, ctx);
+  let leaderCheck: (() => Promise<boolean> | boolean) | undefined;
+  if (schedCfg.lockProvider) {
+    let provider: SchedulerLockProvider;
+    try {
+      provider = await resolveSchedulerLockProvider(ctx, schedCfg.lockProvider);
+    } catch (err) {
+      eventBus?.emit(
+        'expresto-server.scheduler.startup_error',
+        createEventPayload('scheduler-runtime', {
+          reason: 'lock_provider_unresolved',
+          mode: schedCfg.mode ?? 'attached',
+          lockProvider: schedCfg.lockProvider,
+          error: serializeError(err),
+        })
+      );
+      throw err;
+    }
+    ctx.logger.app.info(
+      `[Scheduler] lock provider "${provider.id ?? schedCfg.lockProvider}" resolved for leaderOnly jobs`
+    );
+    leaderCheck = () => provider.isLeader();
+  }
+
+  const scheduler = new SchedulerService(schedCfg, ctx, { leaderCheck });
   ctx.services.set('scheduler', scheduler);
 
   try {

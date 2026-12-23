@@ -469,6 +469,60 @@ companion project.
 
 ---
 
+# ADR-011 — Scheduler Reliability Contract: Timeout/Retry/Backoff and a Pluggable Lock Provider
+
+## Context
+
+Roadmap Package 5 requires operational controls for background jobs:
+per-job timeout, retry with backoff, deterministic events for both, and a
+supported way to coordinate `leaderOnly` jobs across instances. Until now
+`SchedulerJobConfig` had none of these, and the only leader hook was an
+internal constructor callback that no supported bootstrap path could set.
+Timeout semantics in JavaScript are constrained: an abandoned promise keeps
+running, so a "timeout" can only end the scheduler's *interest* in an
+attempt, not the attempt itself.
+
+## Decision
+
+1. Config surface (schema + types, additive, no breaking change):
+   `scheduler.jobs.<name>.timeout` (ms per attempt), `.retry` (extra
+   attempts), `.backoff { mode: fixed|exponential, baseMs, maxMs? }`, and
+   `scheduler.lockProvider` (string). The schema requires `retry` whenever
+   `backoff` is set.
+2. Execution model: one trigger run performs at most `1 + retry` attempts.
+   The timeout races each attempt; on expiry the attempt is recorded with
+   `cause: "timeout"` and the reentrancy guard is released, so a hung job
+   cannot block later cron triggers. Events: `.job.start` carries
+   `attempt`/`maxAttempts` per attempt, `.job.timeout` and `.job.retry` are
+   new, and `.job.error` carries `attempts`, `cause`, and `exhausted` to make
+   retry exhaustion an explicit outcome instead of an inferred one.
+3. Lock contract: a public `SchedulerLockProvider { id?; isLeader() }`
+   interface. `scheduler.lockProvider` resolves exactly like a job module
+   (ServiceRegistry key first, then module path) at scheduler start; failure
+   to resolve aborts scheduler startup with
+   `expresto-server.scheduler.startup_error` (`reason:
+   "lock_provider_unresolved"`). `leaderOnly` without a provider keeps the
+   previous single-instance behavior. The framework ships no lock backend;
+   election stays infrastructure.
+
+## Consequences
+
+- Consumers can bound worst-case job latency and ride out transient
+  failures purely through config.
+- Job authors must write idempotent job bodies: a timed-out attempt may keep
+  running in the background; only its result is ignored. This is documented
+  in `docs/scheduler.md`.
+- Event consumers get a deterministic state machine per attempt and can alert
+  on `exhausted: true` without counting events.
+- Multi-instance deployments get one supported integration point instead of
+  bespoke forks of the bootstrap; single-instance users pay nothing for it.
+- The duplicated `SchedulerJobConfig`/`SchedulerConfig` definitions in
+  `src/lib/config.ts` and `src/lib/scheduler/types.ts` were unified on the
+  scheduler types (re-exported), so schema, runtime and public API share one
+  source of truth.
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:
