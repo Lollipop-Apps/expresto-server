@@ -10,7 +10,7 @@
  *   SMOKE_BASE_URL  default http://127.0.0.1:4000
  * Exit code 0 and "SMOKE-OK" on success.
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { io } from 'socket.io-client';
@@ -177,6 +177,31 @@ let created;
   });
   check('WS without token is rejected', anonRejected);
   anon.close();
+}
+
+// 8. scheduler reliability surface (docs/scheduler.md → "Reliability")
+{
+  const reliabilityJob = config.scheduler?.jobs?.resilience;
+  check(
+    'scheduler resilience job configured',
+    reliabilityJob?.enabled === true && typeof reliabilityJob?.cron === 'string'
+  );
+  check(
+    'resilience job sets timeout + retry + backoff',
+    Number.isInteger(reliabilityJob?.timeout) &&
+      reliabilityJob.timeout > 0 &&
+      Number.isInteger(reliabilityJob?.retry) &&
+      reliabilityJob.retry >= 1 &&
+      ['fixed', 'exponential'].includes(reliabilityJob?.backoff?.mode) &&
+      Number.isInteger(reliabilityJob?.backoff?.baseMs) &&
+      reliabilityJob.backoff.baseMs > 0
+  );
+  const jobModule = path.resolve(here, '..', reliabilityJob?.module ?? 'missing');
+  check(
+    'resilience job module built (dist)',
+    existsSync(jobModule),
+    jobModule
+  );
 }
 
 if (failures > 0) {
