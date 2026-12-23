@@ -970,6 +970,11 @@ silently ignored.
 | `websocket.enabled`                | Enables Socket.IO on the shared HTTP server                                         |
 | `websocket.path`                   | Socket.IO path                                                                      |
 | `websocket.cors`                   | Socket.IO CORS settings                                                             |
+| `websocket.rateLimit.enabled`      | Enables WebSocket rate limiting. Default `false` (no limits)                        |
+| `websocket.rateLimit.windowMs`     | Fixed window for both limit dimensions. Default `60000`                             |
+| `websocket.rateLimit.maxMessagesPerSocket` | Max inbound messages per socket per window (unset = unlimited)                |
+| `websocket.rateLimit.maxConnectionsPerIp`  | Max concurrent authenticated connections per client IP (unset = unlimited)    |
+| `websocket.rateLimit.action`       | `"disconnect"` (default) or `"drop"` for message-scope violations                   |
 
 ## Umgebungs-Overrides
 
@@ -1021,6 +1026,8 @@ Secrets gehören in die (abgesicherte) Config-Datei, nicht in die Umgebung.
 - placeholder JWT secrets are rejected at startup
 - `auth.basic.enabled: true` requires at least one configured user
 - `websocket.enabled: true` requires secure JWT configuration
+- `websocket.rateLimit` checks run after successful handshake authentication
+  and never bypass or precede a security decision
 - when `NODE_ENV=production`, ops endpoints must be disabled or protected
 
 Recommended production options:
@@ -1055,7 +1062,7 @@ or:
 - Treat ops and metrics responses in cluster mode as worker-local, not
   aggregated cluster-wide
 
-_Last updated: 2026-03-25_
+_Last updated: 2026-12-23_
 
 ---
 
@@ -2527,6 +2534,61 @@ rejected.
 
 ---
 
+## Rate Limiting
+
+WebSocket rate limiting is configured under `websocket.rateLimit`. It is
+**disabled by default**; without configuration nothing is limited and
+existing deployments keep their exact behavior (see ADR-015).
+
+```json
+{
+  "websocket": {
+    "enabled": true,
+    "rateLimit": {
+      "enabled": true,
+      "windowMs": 60000,
+      "maxMessagesPerSocket": 120,
+      "maxConnectionsPerIp": 5,
+      "action": "disconnect"
+    }
+  }
+}
+```
+
+| Key                                       | Meaning                                                                                       |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `rateLimit.enabled`                       | Activates limiting. Default `false` (no limits)                                               |
+| `rateLimit.windowMs`                      | Fixed window shared by both limit dimensions. Default `60000`                                 |
+| `rateLimit.maxMessagesPerSocket`          | Max inbound messages per socket per window. Unset means unlimited                             |
+| `rateLimit.maxConnectionsPerIp`           | Max concurrent authenticated connections per client IP. Unset means unlimited                 |
+| `rateLimit.action`                        | `disconnect` (default) or `drop`; applies to the message scope                                |
+
+Semantics:
+
+- Both dimensions are independent; configure one, both, or none. Enabling
+  the block without any limit logs a startup warning and enforces nothing.
+- The limit check runs **after** successful JWT authentication, so rate
+  limiting never precedes or weakens a security decision. Only authenticated
+  peers occupy per-IP counters; rejected handshakes never count.
+- Connection scope: a handshake over `maxConnectionsPerIp` is rejected with
+  `Too many connections` (there is no socket to disconnect yet). The slot is
+  released when the socket disconnects.
+- Message scope: the violating message is never relayed to the EventBus.
+  With `action: "disconnect"` the socket is closed; with `action: "drop"`
+  the socket stays connected and over-limit messages are silently discarded
+  until the window resets.
+- The `expresto-server.websocket.ratelimited` event is emitted once per
+  window per socket (edge-triggered), never per dropped message.
+- Reserved lifecycle events (`connect`, `disconnect`, `disconnecting`,
+  `error`) do not count as messages.
+- The client IP is the first `x-forwarded-for` entry when present, otherwise
+  the socket address. Behind a proxy, normalize `x-forwarded-for` at the
+  proxy.
+- Counters are per process. This matches the supported runtime, which
+  rejects `websocket.enabled` together with `cluster.enabled`.
+
+---
+
 ## Socket Context
 
 After successful authentication, the manager attaches normalized context data:
@@ -2549,6 +2611,7 @@ The framework emits:
 - `expresto-server.websocket.disconnected`
 - `expresto-server.websocket.error`
 - `expresto-server.websocket.message`
+- `expresto-server.websocket.ratelimited` (only with `websocket.rateLimit`)
 
 Handshake failures emit `expresto-server.websocket.error` with a reason such as:
 
@@ -2597,7 +2660,7 @@ io.on('connection', socket => {
 
 ---
 
-_Last updated: 2026-03-23_
+_Last updated: 2026-12-23_
 
 ---
 
@@ -3252,6 +3315,7 @@ Stable config and authoring types:
 - `SchedulerBackoffMode`
 - `SchedulerLockProvider`
 - `WebsocketConfig`
+- `WebsocketRateLimitConfig`
 - `ExprestoRuntime`
 - `ControllerDefinition`
 - `ControllerHandler`
@@ -3965,6 +4029,43 @@ Payload:
   }
 }
 ```
+
+---
+
+### expresto-server.websocket.ratelimited
+
+Emitted when `websocket.rateLimit` is enabled and a limit is exceeded.
+Edge-triggered: at most once per window per socket, never per dropped
+message. The violating message is never relayed as
+`expresto-server.websocket.message`.
+
+Payload:
+
+```
+{
+  ts: string
+  source?: string
+  context?: object
+  scope: "connection" | "message"
+  action: "disconnect" | "drop"
+  limit: number
+  windowMs: number
+  count: number
+  socketId?: string
+  ip?: string          // connection scope
+  requestId?: string
+  socketContext?: {    // message scope
+    user?: unknown
+    token?: string
+    requestId?: string
+  }
+}
+```
+
+`scope: "connection"` means the handshake was rejected because the client IP
+is already at `maxConnectionsPerIp` authenticated connections. `scope:
+"message"` means a socket sent more than `maxMessagesPerSocket` messages
+inside the window; `action` then shows what the manager did with the socket.
 
 ---
 

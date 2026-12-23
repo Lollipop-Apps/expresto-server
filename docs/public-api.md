@@ -85,6 +85,7 @@ Stable config and authoring types:
 - `SchedulerBackoffMode`
 - `SchedulerLockProvider`
 - `WebsocketConfig`
+- `WebsocketRateLimitConfig`
 - `ExprestoRuntime`
 - `ControllerDefinition`
 - `ControllerHandler`

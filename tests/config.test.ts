@@ -32,6 +32,23 @@ describe('Configuration Validation', () => {
     expect(config.auth?.basic?.users).toEqual([{ username: 'alice', password: 'pw' }]);
   });
 
+  it('accepts a valid websocket.rateLimit configuration', async () => {
+    const config = await loadConfig('tests/fixtures/ws-ratelimit-config.json');
+    expect(config.websocket?.rateLimit).toEqual({
+      enabled: true,
+      windowMs: 30000,
+      maxMessagesPerSocket: 120,
+      maxConnectionsPerIp: 5,
+      action: 'drop',
+    });
+  });
+
+  it('rejects an unknown websocket.rateLimit.action value', async () => {
+    await expect(loadConfig('tests/fixtures/ws-ratelimit-invalid-config.json')).rejects.toThrow(
+      'Configuration validation failed'
+    );
+  });
+
   it('applies PORT and HOST environment overrides over the file values', async () => {
     const originalPort = process.env.PORT;
     const originalHost = process.env.HOST;

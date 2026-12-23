@@ -703,6 +703,65 @@ thinly specified in the catalog.
 
 ---
 
+# ADR-015 — WebSocket Rate Limiting: Post-Auth Limits, Edge-Triggered Event, Opt-In Default
+
+## Context
+
+`src/lib/websocket/` enforced JWT handshake auth and emitted lifecycle
+events, but had no rate limiting at all: one authenticated client could open
+unbounded sockets or flood inbound events onto the EventBus. The HTTP side
+already had a config-gated limiter (`rateLimit.enabled` + options), and the
+roadmap listed WebSocket rate limiting as an optional item (section 2). The
+open questions were: which limit dimensions, what happens on violation, and
+what the default should be.
+
+## Decision
+
+1. Configuration lives under `websocket.rateLimit` and mirrors the HTTP
+   limiter's opt-in style: `enabled` (default `false`), `windowMs` (default
+   `60000`), `maxMessagesPerSocket`, `maxConnectionsPerIp`,
+   `action: "disconnect" | "drop"` (default `disconnect`). Both dimensions
+   are independent; unsetting a limit means unlimited for that dimension.
+2. The default is **no limiting**. A framework must not silently change the
+   behavior of running deployments with a new ceiling nobody asked for;
+   operators opt in explicitly, the same way `rateLimit.enabled` works for
+   HTTP.
+3. Checks run strictly **after** successful JWT authentication in the
+   handshake middleware. Only authenticated peers occupy the per-IP
+   counters, so unauthenticated floods can neither fill nor probe limiter
+   state, and no rate-limit path can grant what auth denied. Connection
+   violations reject the handshake (`Too many connections`); there is no
+   socket to disconnect yet.
+4. Message violations never reach the EventBus: the violating message is
+   dropped first, then the configured action applies (`disconnect` closes
+   the socket, `drop` keeps it connected and silently discards further
+   over-limit messages until the window resets).
+5. `expresto-server.websocket.ratelimited` is edge-triggered: at most once
+   per window per socket. A per-message emission would let the abuser
+   amplify load onto the very bus consumers use to observe the abuse.
+6. Client IP resolution trusts the first `x-forwarded-for` entry, falling
+   back to the socket address, matching the documented reverse-proxy
+   deployment model. Counters are per process; the supported runtime
+   rejects `websocket.enabled` together with `cluster.enabled` anyway.
+
+## Consequences
+
+- New supported surface: one config block, one exported type
+  (`WebsocketRateLimitConfig`), one event. Purely additive, minor-version
+  compatible; with the block absent, behavior is byte-identical to before
+  and the existing WebSocket tests remain the compatibility gate.
+- `action` only governs the message scope; the connection scope has exactly
+  one sane reaction (reject the handshake). The event payload still carries
+  `action` so consumers see the configured policy in both scopes.
+- Fixed windows (not sliding/token-bucket) keep the implementation honest
+  and stateless between windows; two bursts at a window boundary can pass
+  twice the nominal limit, which is the accepted trade-off of this shape.
+- `enabled: true` without any limit logs a startup warning instead of
+  failing: misconfiguration should be loud, not fatal, for an optional
+  hardening feature.
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:

@@ -51,6 +51,47 @@ export interface WebsocketConfig {
     origin?: string | string[];
     methods?: string[];
   };
+
+  /**
+   * Optional rate limiting for WebSocket connections and messages.
+   * Disabled by default; see docs/websocket.md and ADR-015.
+   */
+  rateLimit?: WebsocketRateLimitConfig;
+}
+
+export interface WebsocketRateLimitConfig {
+  /**
+   * Enables WebSocket rate limiting. Defaults to `false`
+   * (no limits), keeping existing deployments byte-identical in behavior.
+   */
+  enabled?: boolean;
+
+  /**
+   * Fixed window in milliseconds shared by both limit dimensions.
+   * Defaults to `60000`.
+   */
+  windowMs?: number;
+
+  /**
+   * Maximum non-reserved inbound messages per socket within `windowMs`.
+   * Unset means unlimited messages.
+   */
+  maxMessagesPerSocket?: number;
+
+  /**
+   * Maximum concurrent authenticated connections per client IP.
+   * Unset means unlimited connections.
+   */
+  maxConnectionsPerIp?: number;
+
+  /**
+   * What to do when a socket exceeds `maxMessagesPerSocket`:
+   * `disconnect` closes the socket, `drop` keeps it open and discards
+   * messages over the limit. Defaults to `disconnect`.
+   *
+   * The connection scope always rejects the handshake (no socket exists yet).
+   */
+  action?: 'disconnect' | 'drop';
 }
 
 export interface OpsConfig {

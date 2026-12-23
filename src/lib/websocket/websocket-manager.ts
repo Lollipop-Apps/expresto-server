@@ -1,11 +1,30 @@
 import { Server as HttpServer } from 'node:http';
 import { Server as IOServer, type Socket } from 'socket.io';
-import type { AppConfig, WebsocketConfig } from '../config';
+import type { AppConfig, WebsocketConfig, WebsocketRateLimitConfig } from '../config';
 import type { AppLogger } from '../logger';
 import { createEventPayload, EventBus } from '../events';
 import { resolveHmacAlg, verifyToken, type SupportedHmacAlg } from '../security/jwt';
 import { assertJwtAuthConfigured } from '../security/runtime-config';
 import type { ServiceRegistry } from '../services/service-registry';
+import { IpConnectionTracker, MessageWindow, resolveClientIp } from './rate-limit';
+
+/** Default fixed window for both limit dimensions: 60 seconds. */
+const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
+
+/** Resolved, validated view of `websocket.rateLimit` used at runtime. */
+interface ResolvedRateLimit {
+  enabled: boolean;
+  windowMs: number;
+  action: 'disconnect' | 'drop';
+  maxMessagesPerSocket?: number;
+  maxConnectionsPerIp?: number;
+}
+
+/** Per-socket rate limit bookkeeping attached to `socket.data.rl`. */
+interface SocketRateLimitState {
+  ip?: string;
+  window?: MessageWindow;
+}
 
 /**
  * Manages the Socket.IO server that is attached to the existing HTTP server.
@@ -35,6 +54,9 @@ export class WebSocketManager {
   private readonly jwtEnabled: boolean;
   private readonly jwtSecret: string;
   private readonly jwtAlgorithm: SupportedHmacAlg;
+
+  private readonly rateLimit: ResolvedRateLimit;
+  private readonly ipTracker = new IpConnectionTracker();
 
   private static readonly RESERVED_MESSAGE_EVENTS = new Set(['connect', 'disconnect', 'disconnecting', 'error']);
 
@@ -66,7 +88,34 @@ export class WebSocketManager {
     // one auth.jwt.algorithm value must verify identically on HTTP and WS.
     this.jwtAlgorithm = resolveHmacAlg(auth?.jwt?.algorithm);
 
+    this.rateLimit = WebSocketManager.resolveRateLimit(this.wsConfig.rateLimit, this.logger);
+
     this.setup();
+  }
+
+  /**
+   * Normalizes `websocket.rateLimit` into the runtime view.
+   *
+   * Defaults are deliberately inert (disabled) so existing deployments keep
+   * their behavior; see ADR-015.
+   */
+  private static resolveRateLimit(
+    cfg: WebsocketRateLimitConfig | undefined,
+    logger: AppLogger
+  ): ResolvedRateLimit {
+    const resolved: ResolvedRateLimit = {
+      enabled: cfg?.enabled === true,
+      windowMs: cfg?.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS,
+      action: cfg?.action ?? 'disconnect',
+      maxMessagesPerSocket: cfg?.maxMessagesPerSocket,
+      maxConnectionsPerIp: cfg?.maxConnectionsPerIp,
+    };
+    if (resolved.enabled && resolved.maxMessagesPerSocket === undefined && resolved.maxConnectionsPerIp === undefined) {
+      logger.app.warn(
+        'WebSocket rate limiting is enabled but neither maxMessagesPerSocket nor maxConnectionsPerIp is configured; no limit will be enforced.'
+      );
+    }
+    return resolved;
   }
 
   /**
@@ -125,6 +174,32 @@ export class WebSocketManager {
           user: this.resolveUserFromPayload(payload),
         });
 
+        // Rate limiting runs strictly after successful authentication so it
+        // can never precede or weaken a security decision (ADR-015): only
+        // authenticated peers occupy the per-IP counters.
+        if (this.rateLimit.enabled && this.rateLimit.maxConnectionsPerIp !== undefined) {
+          const ip = resolveClientIp(socket);
+          const decision = this.ipTracker.tryAdmit(ip, socket.id, this.rateLimit.maxConnectionsPerIp);
+          if (!decision.allowed) {
+            this.logger.app.warn(`WebSocket connection rejected by rate limit: ${socket.id} from ${ip}`);
+            this.eventBus.emit(
+              'expresto-server.websocket.ratelimited',
+              createEventPayload('websocket-manager', {
+                scope: 'connection',
+                action: this.rateLimit.action,
+                limit: this.rateLimit.maxConnectionsPerIp,
+                windowMs: this.rateLimit.windowMs,
+                count: decision.count,
+                ip,
+                socketId: socket.id,
+                requestId,
+              })
+            );
+            return next(new Error('Too many connections'));
+          }
+          this.socketRateLimit(socket).ip = ip;
+        }
+
         return next();
       } catch (err) {
         this.logger.app.warn('WebSocket connection rejected: invalid token');
@@ -160,6 +235,7 @@ export class WebSocketManager {
       if (typeof socket.onAny === 'function') {
         socket.onAny((eventName, ...args) => {
           if (WebSocketManager.RESERVED_MESSAGE_EVENTS.has(eventName)) return;
+          if (this.enforceMessageLimit(socket, eventName)) return;
           this.eventBus.emit(
             'expresto-server.websocket.message',
             createEventPayload('websocket-manager', {
@@ -187,6 +263,10 @@ export class WebSocketManager {
 
       socket.on('disconnect', reason => {
         this.logger.app.info(`WebSocket client disconnected: ${socket.id} (${reason})`);
+        const rl = s.data?.rl;
+        if (rl?.ip) {
+          this.ipTracker.release(rl.ip, socket.id);
+        }
         this.eventBus.emit(
           'expresto-server.websocket.disconnected',
           createEventPayload('websocket-manager', {
@@ -197,6 +277,59 @@ export class WebSocketManager {
         );
       });
     });
+  }
+
+  /**
+   * Message-scope limit check, called for every non-reserved inbound event.
+   *
+   * Returns true when the message must not be relayed to the EventBus
+   * (limit exceeded). The violating message is never forwarded; the
+   * configured action decides what happens to the socket: `disconnect`
+   * closes it, `drop` keeps it open and silently discards messages over
+   * the limit. The `ratelimited` event is edge-triggered once per window.
+   */
+  private enforceMessageLimit(socket: Socket, eventName: string): boolean {
+    const max = this.rateLimit.maxMessagesPerSocket;
+    if (!this.rateLimit.enabled || max === undefined) {
+      return false;
+    }
+    const rl = this.socketRateLimit(socket);
+    rl.window ??= new MessageWindow(this.rateLimit.windowMs);
+    const decision = rl.window.registerMessage(max);
+    if (decision.allowed) {
+      return false;
+    }
+    if (decision.firstBreach) {
+      const socketContext = this.socketState(socket).data?.context;
+      this.logger.app.warn(
+        `WebSocket rate limit exceeded for socket ${socket.id} (event: ${eventName}, action: ${this.rateLimit.action})`
+      );
+      this.eventBus.emit(
+        'expresto-server.websocket.ratelimited',
+        createEventPayload('websocket-manager', {
+          scope: 'message',
+          action: this.rateLimit.action,
+          limit: max,
+          windowMs: this.rateLimit.windowMs,
+          count: decision.count,
+          socketId: socket.id,
+          requestId: socketContext?.requestId,
+          socketContext,
+        })
+      );
+      if (this.rateLimit.action === 'disconnect') {
+        socket.disconnect(true);
+      }
+    }
+    return true;
+  }
+
+  /** Per-socket rate limit state, created on first use. */
+  private socketRateLimit(socket: Socket): SocketRateLimitState {
+    const s = this.socketState(socket);
+    s.data = s.data || {};
+    s.data.rl ??= {};
+    return s.data.rl;
   }
 
   private resolveUserFromPayload(payload: unknown): unknown {
@@ -221,6 +354,7 @@ export class WebSocketManager {
     data: Record<string, unknown> & {
       auth?: unknown;
       context?: { user?: unknown; token?: string; requestId?: string };
+      rl?: SocketRateLimitState;
     };
     context?: { user?: unknown; token?: string; requestId?: string };
   } {
@@ -228,6 +362,7 @@ export class WebSocketManager {
       data: Record<string, unknown> & {
         auth?: unknown;
         context?: { user?: unknown; token?: string; requestId?: string };
+        rl?: SocketRateLimitState;
       };
       context?: { user?: unknown; token?: string; requestId?: string };
     };

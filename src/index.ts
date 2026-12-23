@@ -44,6 +44,7 @@ export type {
   SchedulerConfig,
   SchedulerJobConfig,
   WebsocketConfig,
+  WebsocketRateLimitConfig,
 } from './lib/config';
 export { EventBus, createEventPayload } from './lib/events';
 export type {
