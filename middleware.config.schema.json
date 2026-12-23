@@ -386,6 +386,38 @@
               }
             }
           }
+        },
+        "rateLimit": {
+          "type": "object",
+          "description": "Optional rate limiting for WebSocket connections and inbound messages (disabled by default)",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false
+            },
+            "windowMs": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 60000
+            },
+            "maxMessagesPerSocket": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "maxConnectionsPerIp": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "disconnect",
+                "drop"
+              ],
+              "default": "disconnect"
+            }
+          }
         }
       }
     }

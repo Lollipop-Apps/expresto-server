@@ -61,7 +61,10 @@ async function main(): Promise<void> {
     runtime.logger.app.info(`example task-api listening on http://127.0.0.1:${port}/api`);
 
     // Supported WebSocket surface (docs/websocket.md): the Socket.IO server is
-    // available on the shared HTTP server once listen() has run.
+    // available on the shared HTTP server once listen() has run. Inbound
+    // traffic is governed by websocket.rateLimit (see middleware.config.json:
+    // more than maxMessagesPerSocket events per window disconnect the socket
+    // and emit expresto-server.websocket.ratelimited).
     io = runtime.getSocketServer();
     io?.on('connection', socket => {
       socket.emit('task-api:hello', {

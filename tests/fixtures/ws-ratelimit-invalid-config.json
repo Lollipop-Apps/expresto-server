@@ -1,0 +1,18 @@
+{
+  "port": 3000,
+  "contextRoot": "/api",
+  "controllersPath": "./tests/controllers",
+  "log": {
+    "access": "./tests/logs/access.log",
+    "application": "./tests/logs/application.log",
+    "level": "DEBUG"
+  },
+  "websocket": {
+    "enabled": true,
+    "rateLimit": {
+      "enabled": true,
+      "maxMessagesPerSocket": 120,
+      "action": "ban"
+    }
+  }
+}

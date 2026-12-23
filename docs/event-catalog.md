@@ -173,6 +173,43 @@ Payload:
 
 ---
 
+### expresto-server.websocket.ratelimited
+
+Emitted when `websocket.rateLimit` is enabled and a limit is exceeded.
+Edge-triggered: at most once per window per socket, never per dropped
+message. The violating message is never relayed as
+`expresto-server.websocket.message`.
+
+Payload:
+
+```
+{
+  ts: string
+  source?: string
+  context?: object
+  scope: "connection" | "message"
+  action: "disconnect" | "drop"
+  limit: number
+  windowMs: number
+  count: number
+  socketId?: string
+  ip?: string          // connection scope
+  requestId?: string
+  socketContext?: {    // message scope
+    user?: unknown
+    token?: string
+    requestId?: string
+  }
+}
+```
+
+`scope: "connection"` means the handshake was rejected because the client IP
+is already at `maxConnectionsPerIp` authenticated connections. `scope:
+"message"` means a socket sent more than `maxMessagesPerSocket` messages
+inside the window; `action` then shows what the manager did with the socket.
+
+---
+
 # Scheduler Events
 
 ### expresto-server.scheduler.started

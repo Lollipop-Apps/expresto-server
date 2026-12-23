@@ -125,6 +125,11 @@ silently ignored.
 | `websocket.enabled`                | Enables Socket.IO on the shared HTTP server                                         |
 | `websocket.path`                   | Socket.IO path                                                                      |
 | `websocket.cors`                   | Socket.IO CORS settings                                                             |
+| `websocket.rateLimit.enabled`      | Enables WebSocket rate limiting. Default `false` (no limits)                        |
+| `websocket.rateLimit.windowMs`     | Fixed window for both limit dimensions. Default `60000`                             |
+| `websocket.rateLimit.maxMessagesPerSocket` | Max inbound messages per socket per window (unset = unlimited)                |
+| `websocket.rateLimit.maxConnectionsPerIp`  | Max concurrent authenticated connections per client IP (unset = unlimited)    |
+| `websocket.rateLimit.action`       | `"disconnect"` (default) or `"drop"` for message-scope violations                   |
 
 ## Umgebungs-Overrides
 
@@ -176,6 +181,8 @@ Secrets gehören in die (abgesicherte) Config-Datei, nicht in die Umgebung.
 - placeholder JWT secrets are rejected at startup
 - `auth.basic.enabled: true` requires at least one configured user
 - `websocket.enabled: true` requires secure JWT configuration
+- `websocket.rateLimit` checks run after successful handshake authentication
+  and never bypass or precede a security decision
 - when `NODE_ENV=production`, ops endpoints must be disabled or protected
 
 Recommended production options:
@@ -210,4 +217,4 @@ or:
 - Treat ops and metrics responses in cluster mode as worker-local, not
   aggregated cluster-wide
 
-_Last updated: 2026-03-25_
+_Last updated: 2026-12-23_

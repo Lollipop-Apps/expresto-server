@@ -350,7 +350,7 @@ docs/architecture/websocket.md
 
 Optional:
 
-- [ ] WebSocket rate limiting
+- [x] WebSocket rate limiting
 
 ---
 
