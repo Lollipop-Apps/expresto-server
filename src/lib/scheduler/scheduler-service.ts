@@ -136,7 +136,23 @@ export class SchedulerService {
     }
     // leaderOnly optional prüfen (process-scope; für verteilte Locks LockProvider nutzen)
     if (cfg.leaderOnly && this.leaderCheck) {
-      const ok = await Promise.resolve(this.leaderCheck());
+      let ok: boolean;
+      try {
+        ok = await Promise.resolve(this.leaderCheck());
+      } catch (err) {
+        // Ein werfender Provider ist ein Provider-Bug. node-cron würde die
+        // Rejection nur mit seinem eigenen Logger schlucken, jede
+        // Scheduler-Sichtbarkeit ginge verloren. Wir behandeln den Wurf wie
+        // "not leader" mit eigenem reason; der Scheduler bleibt am Plan und
+        // der Reentrancy-Guard bleibt frei (EXPSTO-1N N2, docs/scheduler.md).
+        this.ctx.logger.app.error(`[Scheduler] skip "${name}" — leader check threw`, err);
+        this.emit('expresto-server.scheduler.job.skipped', {
+          job: name,
+          reason: 'provider_error',
+          error: serializeError(err),
+        });
+        return;
+      }
       if (!ok) {
         this.ctx.logger.app.debug(`[Scheduler] skip "${name}" — not leader`);
         this.emit('expresto-server.scheduler.job.skipped', {

@@ -162,4 +162,59 @@ describe('scheduler lock provider contract', () => {
       expect.objectContaining({ reason: 'lock_provider_unresolved' }),
     ]);
   });
+
+  it('treats a provider that throws at runtime as provider_error and keeps the scheduler alive', async () => {
+    const callbacks: ScheduledCallback[] = [];
+    installCronMock(callbacks);
+    const { ctx, emit, services } = createCtx({
+      lockProvider: 'app-lock',
+      jobs: leaderJobCfg,
+    });
+
+    // Trigger 1: synchronous throw. Trigger 2: async rejection. Trigger 3: healthy.
+    let calls = 0;
+    const isLeader = vi.fn(() => {
+      calls++;
+      if (calls === 1) throw new Error('redis connection lost');
+      if (calls === 2) return Promise.reject(new Error('quorum lost'));
+      return true;
+    });
+    services.set('app-lock', { id: 'app-lock', isLeader } satisfies SchedulerLockProvider);
+    const run = vi.fn(async () => undefined);
+    services.set('solo-job', { id: 'solo', run } satisfies SchedulerModule);
+
+    await startScheduler(ctx);
+
+    // The cron callback must resolve, not reject: node-cron would otherwise
+    // swallow the rejection and every scheduler visibility would be lost.
+    await expect(callbacks[0]!()).resolves.toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+
+    await expect(callbacks[0]!()).resolves.toBeUndefined();
+    expect(run).not.toHaveBeenCalled();
+
+    const skipped = eventsOf(emit, 'expresto-server.scheduler.job.skipped');
+    expect(skipped).toHaveLength(2);
+    expect(skipped[0]).toEqual(
+      expect.objectContaining({
+        job: 'solo',
+        reason: 'provider_error',
+        error: expect.objectContaining({ message: 'redis connection lost' }),
+      })
+    );
+    expect(skipped[1]).toEqual(
+      expect.objectContaining({
+        job: 'solo',
+        reason: 'provider_error',
+        error: expect.objectContaining({ message: 'quorum lost' }),
+      })
+    );
+
+    // Scheduler stays alive and the guard stayed free: a later trigger runs.
+    await callbacks[0]!();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(eventsOf(emit, 'expresto-server.scheduler.job.success')).toEqual([
+      expect.objectContaining({ job: 'solo', attempt: 1 }),
+    ]);
+  });
 });
