@@ -251,6 +251,48 @@ describe('WebSocketManager', () => {
     );
   });
 
+  it('normalises hostile handshake request ids like the HTTP path does (symmetry)', async () => {
+    const useSpy = vi.spyOn(IOServer.prototype, 'use');
+    new WebSocketManager(server, config, logger, eventBus, services);
+
+    const middleware = useSpy.mock.calls.at(-1)?.[0] as (
+      socket: any,
+      next: (err?: Error) => void
+    ) => Promise<void> | void;
+
+    const invalidToken = await new SignJWT({ sub: '123' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .sign(new TextEncoder().encode('wrong-secret'));
+
+    // 269 z's plus spaces and an unsafe character: the shared sanitizer must
+    // drop the space/injection characters and cap the value at 200 chars,
+    // exactly like resolveRequestId does on the HTTP path (EXPSTO-1N N3).
+    const hostile = `bad id!${'z'.repeat(269)}`;
+    const fakeSocket = {
+      handshake: {
+        auth: { token: invalidToken },
+        headers: { 'x-request-id': hostile },
+      },
+      data: {},
+    } as any;
+
+    await Promise.resolve(middleware(fakeSocket, vi.fn()));
+
+    expect(logger.app.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'WebSocket connection rejected: invalid token',
+        requestId: `badid${'z'.repeat(195)}`,
+      })
+    );
+    const logged = (logger.app.warn as ReturnType<typeof vi.fn>).mock.calls
+      .map(([arg]) => (arg as { requestId?: string })?.requestId)
+      .filter((v): v is string => typeof v === 'string');
+    for (const id of logged) {
+      expect(id.length).toBeLessThanOrEqual(200);
+      expect(id).toMatch(/^[A-Za-z0-9._~:@/+=-]*$/);
+    }
+  });
+
   it('accepts connection if JWT is valid', async () => {
     const useSpy = vi.spyOn(IOServer.prototype, 'use');
 

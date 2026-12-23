@@ -4,6 +4,7 @@ import type { AppConfig, WebsocketConfig, WebsocketRateLimitConfig } from '../co
 import type { AppLogger } from '../logger';
 import { createStructuredLogger, type StructuredLogger } from '../logger';
 import { createEventPayload, EventBus } from '../events';
+import { sanitizeRequestId } from '../request-context';
 import { resolveHmacAlg, verifyToken, type SupportedHmacAlg } from '../security/jwt';
 import { assertJwtAuthConfigured } from '../security/runtime-config';
 import type { ServiceRegistry } from '../services/service-registry';
@@ -187,32 +188,59 @@ export class WebSocketManager {
 
         // Rate limiting runs strictly after successful authentication so it
         // can never precede or weaken a security decision (ADR-015): only
-        // authenticated peers occupy the per-IP counters.
+        // authenticated peers occupy the per-IP counters. The block has its
+        // own catch: an internal limiter fault must not surface as a
+        // misleading invalid_token rejection (fail-closed, correct reason).
         if (this.rateLimit.enabled && this.rateLimit.maxConnectionsPerIp !== undefined) {
-          const ip = resolveClientIp(socket);
-          const decision = this.ipTracker.tryAdmit(ip, socket.id, this.rateLimit.maxConnectionsPerIp);
-          if (!decision.allowed) {
-            this.wsLog.warn(`WebSocket connection rejected by rate limit: ${socket.id} from ${ip}`, {
+          try {
+            const ip = resolveClientIp(socket);
+            const decision = this.ipTracker.tryAdmit(
+              ip,
+              socket.id,
+              this.rateLimit.maxConnectionsPerIp
+            );
+            if (!decision.allowed) {
+              this.wsLog.warn(
+                `WebSocket connection rejected by rate limit: ${socket.id} from ${ip}`,
+                {
+                  requestId,
+                  socketId: socket.id,
+                  ip,
+                }
+              );
+              this.eventBus.emit(
+                'expresto-server.websocket.ratelimited',
+                createEventPayload('websocket-manager', {
+                  scope: 'connection',
+                  action: this.rateLimit.action,
+                  limit: this.rateLimit.maxConnectionsPerIp,
+                  windowMs: this.rateLimit.windowMs,
+                  count: decision.count,
+                  ip,
+                  socketId: socket.id,
+                  requestId,
+                })
+              );
+              return next(new Error('Too many connections'));
+            }
+            this.socketRateLimit(socket).ip = ip;
+          } catch (err) {
+            this.wsLog.error('WebSocket rate limiter fault; rejecting connection (fail-closed)', {
               requestId,
               socketId: socket.id,
-              ip,
+              error: err instanceof Error ? err.message : String(err),
             });
             this.eventBus.emit(
-              'expresto-server.websocket.ratelimited',
+              'expresto-server.websocket.error',
               createEventPayload('websocket-manager', {
-                scope: 'connection',
-                action: this.rateLimit.action,
-                limit: this.rateLimit.maxConnectionsPerIp,
-                windowMs: this.rateLimit.windowMs,
-                count: decision.count,
-                ip,
-                socketId: socket.id,
+                stage: 'handshake',
+                reason: 'rate_limit_error',
                 requestId,
+                error: err instanceof Error ? err.message : String(err),
               })
             );
-            return next(new Error('Too many connections'));
+            return next(new Error('WebSocket connection rejected'));
           }
-          this.socketRateLimit(socket).ip = ip;
         }
 
         return next();
@@ -426,15 +454,15 @@ export class WebSocketManager {
     return undefined;
   }
 
+  /**
+   * Correlation id for handshake log lines and events. Normalised with the
+   * same allowlist and length cap as the HTTP path (shared
+   * `sanitizeRequestId`), so a hostile 269-character header cannot bloat WS
+   * log lines while staying symmetric to HTTP correlation. Unlike HTTP, no
+   * UUID is generated: a WebSocket handshake has no response to echo.
+   */
   private extractRequestIdFromHandshake(socket: Socket): string | undefined {
-    const raw = socket.handshake.headers?.['x-request-id'];
-    if (typeof raw === 'string') {
-      return raw;
-    }
-    if (Array.isArray(raw)) {
-      return typeof raw[0] === 'string' ? raw[0] : undefined;
-    }
-    return undefined;
+    return sanitizeRequestId(socket.handshake.headers?.['x-request-id']);
   }
 
   /**
