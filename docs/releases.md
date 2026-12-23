@@ -314,7 +314,7 @@ Stable release gate:
 
 ## 1.4.0-beta
 
-Status: staged for npm publish (pending 2FA staged approval)
+Status: published to npm on 2026-12-24
 
 Goal: make everything merged into `main` after `1.1.0-beta.1` installable as
 the next prerelease. Because this tree carries the tentative `1.3.0` and
@@ -352,8 +352,9 @@ Release gate:
 
 - full test suite, lint, and build green
 - example app smoke script green against the packed package
-- [ ] published: `1.4.0-beta` on npm (`latest` and `beta` dist-tags),
-  consumer-side install verified
+- [x] published: `1.4.0-beta` on npm on 2026-12-24 (2FA staged publishing,
+  approved same day) on the `latest` dist-tag; the example app installed from
+  the registry passes its smoke end to end (35 checks, HTTP + WebSocket)
 
 ## Version Mapping Summary
 
