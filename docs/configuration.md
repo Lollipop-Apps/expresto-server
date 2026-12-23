@@ -100,6 +100,7 @@ silently ignored.
 | `auth.basic.users`                 | Username/password map or array of `{ username, password }`                          |
 | `ops.enabled`                      | Defaults to enabled unless explicitly set to `false`                                |
 | `ops.secure`                       | `none`, `basic`, or `jwt`                                                           |
+| `ops.healthContributorTimeoutMs`   | Optional global timeout per health contributor (ms); unset means no limit (ADR-017)  |
 | `plugins`                          | Ordered list of plugins loaded during startup                                       |
 | `plugins[].name`                   | Optional label used in logs and diagnostics                                         |
 | `plugins[].module`                 | Required Node specifier or local module path for the plugin entrypoint              |
@@ -162,12 +163,18 @@ Determinism rules:
 
 - `data` of a structured line is a single object whose keys are sorted
   alphabetically, so identical inputs produce byte-identical output.
+- A call that passes exactly one plain object serializes it as that object
+  (`"data": { … }`) instead of a one-element array; this also applies to
+  consumer calls that previously produced `data: [ { … } ]` (ADR-016).
 - Legacy multi-argument log calls keep the array form `"data": [ … ]`.
 - The `service` field is only present when `log.service` is configured.
 
 Per HTTP request the framework logs exactly one completion line
 (`"message": "request completed"`) including the request `duration`, and one
-`request_error` line per unhandled error. Both carry the request's
+`request_error` line per unhandled error. The completion line hangs on the
+response's `finish` event, so it is written for completed requests; a client
+abort before the response finishes (`close` without `finish`) stays without
+a completion line. Both line kinds carry the request's
 `requestId` (see [request-lifecycle.md](request-lifecycle.md) for the
 `x-request-id` header contract). The access log (`log.access`) stays a
 human-readable pattern line and now ends with the request's `x-request-id`.

@@ -948,6 +948,7 @@ silently ignored.
 | `auth.basic.users`                 | Username/password map or array of `{ username, password }`                          |
 | `ops.enabled`                      | Defaults to enabled unless explicitly set to `false`                                |
 | `ops.secure`                       | `none`, `basic`, or `jwt`                                                           |
+| `ops.healthContributorTimeoutMs`   | Optional global timeout per health contributor (ms); unset means no limit (ADR-017)  |
 | `plugins`                          | Ordered list of plugins loaded during startup                                       |
 | `plugins[].name`                   | Optional label used in logs and diagnostics                                         |
 | `plugins[].module`                 | Required Node specifier or local module path for the plugin entrypoint              |
@@ -1010,12 +1011,18 @@ Determinism rules:
 
 - `data` of a structured line is a single object whose keys are sorted
   alphabetically, so identical inputs produce byte-identical output.
+- A call that passes exactly one plain object serializes it as that object
+  (`"data": { … }`) instead of a one-element array; this also applies to
+  consumer calls that previously produced `data: [ { … } ]` (ADR-016).
 - Legacy multi-argument log calls keep the array form `"data": [ … ]`.
 - The `service` field is only present when `log.service` is configured.
 
 Per HTTP request the framework logs exactly one completion line
 (`"message": "request completed"`) including the request `duration`, and one
-`request_error` line per unhandled error. Both carry the request's
+`request_error` line per unhandled error. The completion line hangs on the
+response's `finish` event, so it is written for completed requests; a client
+abort before the response finishes (`close` without `finish`) stays without
+a completion line. Both line kinds carry the request's
 `requestId` (see [request-lifecycle.md](request-lifecycle.md) for the
 `x-request-id` header contract). The access log (`log.access`) stays a
 human-readable pattern line and now ends with the request's `x-request-id`.
@@ -1509,7 +1516,12 @@ Failure status codes:
   without an explicit status fail closed with `401` (auth stages
   `beforeAuth`/`afterAuth`) or `403` (authorize stages
   `beforeAuthorize`/`afterAuthorize`)
-- rejection by a `SECURITY` hook → `403 Forbidden`
+- rejection by a `SECURITY` hook that throws `HttpError(403)` →
+  `403 Forbidden`; a generic (status-less) error in the `SECURITY` stage
+  surfaces as `500` instead. The guarded fail-closed fallbacks cover the
+  four pipeline stages; `SECURITY` keeps its long-standing unguarded
+  behaviour, but the request is still rejected and the controller never
+  runs.
 - security mode required but not configured (fail-closed) → `503`
 
 ---
@@ -1677,6 +1689,9 @@ The HTTP response is returned to the client.
 
 When the response has fully finished, the request-context middleware emits
 the structured `request completed` line including the measured `duration`.
+The hook is the response's `finish` event: a client abort (`close` without
+`finish`) never fires it, so the one-completion-line guarantee covers
+completed responses; aborted requests stay without a completion line.
 
 The request lifecycle ends at this point.
 
@@ -2028,7 +2043,7 @@ Every lifecycle service carries a `ServiceStatus`:
 | ---------- | -------------------------------------------------------------- |
 | `starting` | registered, not yet confirmed ready (initial status)             |
 | `ready`    | the application marked the service usable via `setStatus()`      |
-| `failed`   | initialization/shutdown errored, or the app marked failure       |
+| `failed`   | shutdown errored, or the app marked failure via `setStatus()`      |
 | `stopped`  | `shutdownAll()` finished the service successfully                |
 
 The application signals readiness with `setStatus(name, 'ready')`; the
@@ -2066,13 +2081,17 @@ secrets.
 Components that are not lifecycle services (or that you simply do not want
 to `register()`) can still contribute to the `/__health` dependency report.
 A contributor is a named function returning `{ ok, detail? }` or a boolean,
-sync or async:
+sync or async, with an optional per-contributor timeout:
 
 ```ts
-runtime.services.addHealthContributor('search-index', () => ({
-  ok: index.isHealthy(),
-  detail: `${index.docCount} docs`,
-}));
+runtime.services.addHealthContributor(
+  'search-index',
+  () => ({
+    ok: index.isHealthy(),
+    detail: `${index.docCount} docs`,
+  }),
+  { timeoutMs: 500 }
+);
 ```
 
 Rules:
@@ -2080,6 +2099,11 @@ Rules:
 - Names are unique; adding an existing name replaces the contributor.
 - A throwing/rejecting contributor counts as `ok: false` with the error
   message as detail.
+- `timeoutMs` bounds how long the contributor may take; without it the
+  global `ops.healthContributorTimeoutMs` applies (unset by default, i.e.
+  no timeout). A contributor that does not settle in time is rated
+  `ok: false` with the timeout as detail, and `/__health` keeps answering
+  instead of hanging on it (ADR-017).
 - `healthContributions()` runs all of them and returns
   `Record<name, { ok, detail? }>` in registration order.
 - `shutdownAll()` clears contributors together with the registry.
@@ -2456,8 +2480,13 @@ export = lock;
 Contract rules:
 
 - Set `scheduler.lockProvider` to a ServiceRegistry key or a module path.
-  Resolution follows exactly the same rules as `scheduler.jobs.<name>.module`
-  (see "Job Resolution"): registry first, then module-path import.
+  Resolution follows the same lookup order as `scheduler.jobs.<name>.module`
+  (see "Job Resolution"): registry first, then module-path import. The
+  failure behaviour differs on purpose: a registry hit that violates the
+  contract fails immediately with the startup error below — on a contract
+  violation there is no fallback to the module path (a job module with an
+  unusable registry hit does fall back to its module path; a lock provider
+  does not).
 - The provider must be resolvable when the scheduler starts. That is the case
   for providers registered by plugins (plugins load before the scheduler) or
   by `LifecycleHook.STARTUP` listeners, and for providers referenced as module
@@ -2466,7 +2495,12 @@ Contract rules:
   `expresto-server.scheduler.startup_error` (`reason: "lock_provider_unresolved"`).
 - Before every trigger of a `leaderOnly` job the scheduler calls
   `isLeader()`. While it returns `false`, the run is skipped with
-  `expresto-server.scheduler.job.skipped` (`reason: "not_leader"`).
+  `expresto-server.scheduler.job.skipped` (`reason: "not_leader"`). If the
+  provider throws or rejects (a provider bug), the trigger is treated like a
+  skip with `reason: "provider_error"` and the serialized `error` in the
+  same event: the scheduler keeps its schedule, the reentrancy guard stays
+  free, and node-cron never swallows the rejection without any scheduler
+  visibility.
 - `leaderOnly` without a configured provider keeps the documented
   single-instance behavior: the job runs on every instance. Configure a
   provider whenever more than one instance starts an attached scheduler.
@@ -2546,7 +2580,7 @@ Execution events:
 | `expresto-server.scheduler.job.timeout`     | An attempt exceeded its `timeout`             |
 | `expresto-server.scheduler.job.retry`       | A failed attempt is retried after `delayMs`   |
 | `expresto-server.scheduler.job.error`       | A run failed; `exhausted` marks retry exhaustion |
-| `expresto-server.scheduler.job.skipped`     | A cron job was skipped (`running` / `not_leader`) |
+| `expresto-server.scheduler.job.skipped`     | A cron job was skipped (`running` / `not_leader` / `provider_error`) |
 | `expresto-server.scheduler.timeout.start`   | A timeout task started                        |
 | `expresto-server.scheduler.timeout.success` | A timeout task finished successfully          |
 | `expresto-server.scheduler.timeout.error`   | A timeout task failed                         |
@@ -2664,7 +2698,10 @@ Semantics:
   peers occupy per-IP counters; rejected handshakes never count.
 - Connection scope: a handshake over `maxConnectionsPerIp` is rejected with
   `Too many connections` (there is no socket to disconnect yet). The slot is
-  released when the socket disconnects.
+  released when the socket disconnects. This rejection deliberately emits
+  only `expresto-server.websocket.ratelimited` (`scope: "connection"`) and
+  no `websocket.error`; the error event stays reserved for auth and
+  internal faults.
 - Message scope: the violating message is never relayed to the EventBus.
   With `action: "disconnect"` the socket is closed; with `action: "drop"`
   the socket stays connected and over-limit messages are silently discarded
@@ -2675,7 +2712,12 @@ Semantics:
   `error`) do not count as messages.
 - The client IP is the first `x-forwarded-for` entry when present, otherwise
   the socket address. Behind a proxy, normalize `x-forwarded-for` at the
-  proxy.
+  proxy. Trust model (ADR-015): without a proxy in front, that header is
+  client-supplied and spoofable, so `maxConnectionsPerIp` can be evaded by
+  sending distinct `x-forwarded-for` values; the limit assumes the
+  documented reverse-proxy deployment. The per-socket message scope is
+  unaffected. A `trustProxy`-style opt-in that ignores the header when no
+  proxy is configured is a future option, not implemented.
 - Counters are per process. This matches the supported runtime, which
   rejects `websocket.enabled` together with `cluster.enabled`.
 
@@ -2696,7 +2738,9 @@ The verified JWT payload is stored in `socket.data.auth`.
 Framework WebSocket log lines are structured (JSON application log) and
 carry `module: "websocket"` plus the same `requestId` as
 `socket.context.requestId`, so HTTP handshake correlation and log
-correlation use one identifier.
+correlation use one identifier. The `x-request-id` handshake header is
+normalised exactly like on the HTTP path (same allowlist and 200-character
+cap); unlike HTTP no id is generated when the header is absent.
 
 ---
 
@@ -2712,8 +2756,15 @@ The framework emits:
 
 Handshake failures emit `expresto-server.websocket.error` with a reason such as:
 
+- `jwt_not_configured`
 - `missing_token`
 - `invalid_token`
+- `rate_limit_error` (internal limiter fault; the connection is still
+  rejected fail-closed)
+
+Rate-limit policy rejections are the deliberate exception: they emit only
+`expresto-server.websocket.ratelimited` (see "Rate Limiting"), no
+`websocket.error`.
 
 Runtime-stage errors additionally carry the offending `socketContext` in the
 payload (beyond `stage`, `reason`, `socketId`, `requestId`, and `error`).
@@ -3008,7 +3059,10 @@ The health probe distinguishes the two orchestrator questions:
   - `source: "service"` — lifecycle services from `healthAll()`
     (with `status` and `checked`),
   - `source: "contributor"` — explicit probes from
-    `addHealthContributor(name, fn)` (`{ ok, detail? }` or boolean).
+    `addHealthContributor(name, fn, { timeoutMs? })` (`{ ok, detail? }` or
+    boolean). A contributor that exceeds its timeout (per-contributor or
+    `ops.healthContributorTimeoutMs`) is rated failed with the timeout as
+    detail, so one hanging probe cannot block the answer (ADR-017).
 
 ## `GET /__services`
 
@@ -3379,6 +3433,7 @@ Stable service API:
 - `ServiceHealthReport` type
 - `ServiceStatusInfo` type
 - `HealthContributor` type
+- `HealthContributorOptions` type
 
 Stable plugin API:
 
@@ -4159,6 +4214,10 @@ Payload:
   context?: object
   stage: "handshake" | "runtime"
   reason?: string
+  // handshake reasons: "jwt_not_configured" | "missing_token" |
+  // "invalid_token" | "rate_limit_error" (internal limiter fault,
+  // connection still rejected fail-closed). Rate-limit policy rejections
+  // are NOT error events; they emit websocket.ratelimited only.
   socketId?: string
   requestId?: string
   error?: string
@@ -4225,6 +4284,9 @@ Payload:
 is already at `maxConnectionsPerIp` authenticated connections. `scope:
 "message"` means a socket sent more than `maxMessagesPerSocket` messages
 inside the window; `action` then shows what the manager did with the socket.
+In `scope: "connection"` the `action` field reflects the configured policy,
+not an executed socket action (there is no socket to act on yet). Connection
+rejections do not emit `expresto-server.websocket.error`.
 
 ---
 
@@ -4427,9 +4489,15 @@ Payload:
   ts: string
   source: "scheduler-service"
   job: string
-  reason: "running" | "not_leader"
+  reason: "running" | "not_leader" | "provider_error"
+  error?: { name?: string; message: string; stack?: string }  // provider_error only
 }
 ```
+
+`reason: "provider_error"` means the configured lock provider's
+`isLeader()` threw or rejected at trigger time; the scheduler treats it
+like a skip, keeps its schedule, and releases no reentrancy state (the run
+never started).
 
 ### expresto-server.scheduler.timeout.start / .success / .error
 
@@ -4752,14 +4820,26 @@ Blocking semantics per stage:
 - A hook blocks by throwing an `HttpError`; its status becomes the response
   status (e.g. `beforeAuth` throwing `HttpError(401, 'blocked')` answers 401).
 - Alternatively a hook may answer on `ctx.response` itself (set status, send
-  body). Once the response has started, the pipeline stops and the request
-  never reaches the controller; the `expresto-server.security.authorize`
-  event then reports `result: "denied"` with the sent status code.
+  body). What stops the pipeline is a *started send* (`res.headersSent`).
+  A hook that only sets `statusCode` without ever sending is not an answer:
+  it is indistinguishable from a controller setting a status, so the request
+  continues and the controller payload is still delivered. Once a send has
+  started, the pipeline stops and the request never reaches the controller;
+  the `expresto-server.security.authorize` event then reports
+  `result: "denied"` with the sent status code.
+- A self-answer stops later *stages*, not the remaining listeners of the
+  same stage: `HookManager.emit` runs every listener registered on the
+  emitting stage. For clients this is harmless (the first send wins, the
+  controller stays unreached, exactly one decision event is written), but a
+  later listener of the same stage that tries to send on its own only earns
+  an `ERR_HTTP_HEADERS_SENT` error in the hook log.
 - Any other error thrown by a security pipeline hook rejects the request
   fail-closed with the stage's fallback status: `401 Unauthorized` for
   `beforeAuth`/`afterAuth`, `403 Forbidden` for
   `beforeAuthorize`/`afterAuthorize`. No hook error ever lets the request
-  pass.
+  pass. The `SECURITY` stage itself has no guarded fallback (behaviour
+  unchanged from earlier versions): a generic error there surfaces as `500`,
+  while an `HttpError` keeps its status; the request is rejected either way.
 - `afterAuth` and `afterAuthorize` are observer stages: they are not expected
   to block, but they still fail closed if they throw.
 

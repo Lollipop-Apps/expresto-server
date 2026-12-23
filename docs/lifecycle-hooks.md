@@ -63,14 +63,26 @@ Blocking semantics per stage:
 - A hook blocks by throwing an `HttpError`; its status becomes the response
   status (e.g. `beforeAuth` throwing `HttpError(401, 'blocked')` answers 401).
 - Alternatively a hook may answer on `ctx.response` itself (set status, send
-  body). Once the response has started, the pipeline stops and the request
-  never reaches the controller; the `expresto-server.security.authorize`
-  event then reports `result: "denied"` with the sent status code.
+  body). What stops the pipeline is a *started send* (`res.headersSent`).
+  A hook that only sets `statusCode` without ever sending is not an answer:
+  it is indistinguishable from a controller setting a status, so the request
+  continues and the controller payload is still delivered. Once a send has
+  started, the pipeline stops and the request never reaches the controller;
+  the `expresto-server.security.authorize` event then reports
+  `result: "denied"` with the sent status code.
+- A self-answer stops later *stages*, not the remaining listeners of the
+  same stage: `HookManager.emit` runs every listener registered on the
+  emitting stage. For clients this is harmless (the first send wins, the
+  controller stays unreached, exactly one decision event is written), but a
+  later listener of the same stage that tries to send on its own only earns
+  an `ERR_HTTP_HEADERS_SENT` error in the hook log.
 - Any other error thrown by a security pipeline hook rejects the request
   fail-closed with the stage's fallback status: `401 Unauthorized` for
   `beforeAuth`/`afterAuth`, `403 Forbidden` for
   `beforeAuthorize`/`afterAuthorize`. No hook error ever lets the request
-  pass.
+  pass. The `SECURITY` stage itself has no guarded fallback (behaviour
+  unchanged from earlier versions): a generic error there surfaces as `500`,
+  while an `HttpError` keeps its status; the request is rejected either way.
 - `afterAuth` and `afterAuthorize` are observer stages: they are not expected
   to block, but they still fail closed if they throw.
 
