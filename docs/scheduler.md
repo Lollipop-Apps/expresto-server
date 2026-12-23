@@ -127,8 +127,13 @@ export = lock;
 Contract rules:
 
 - Set `scheduler.lockProvider` to a ServiceRegistry key or a module path.
-  Resolution follows exactly the same rules as `scheduler.jobs.<name>.module`
-  (see "Job Resolution"): registry first, then module-path import.
+  Resolution follows the same lookup order as `scheduler.jobs.<name>.module`
+  (see "Job Resolution"): registry first, then module-path import. The
+  failure behaviour differs on purpose: a registry hit that violates the
+  contract fails immediately with the startup error below — on a contract
+  violation there is no fallback to the module path (a job module with an
+  unusable registry hit does fall back to its module path; a lock provider
+  does not).
 - The provider must be resolvable when the scheduler starts. That is the case
   for providers registered by plugins (plugins load before the scheduler) or
   by `LifecycleHook.STARTUP` listeners, and for providers referenced as module
@@ -137,7 +142,12 @@ Contract rules:
   `expresto-server.scheduler.startup_error` (`reason: "lock_provider_unresolved"`).
 - Before every trigger of a `leaderOnly` job the scheduler calls
   `isLeader()`. While it returns `false`, the run is skipped with
-  `expresto-server.scheduler.job.skipped` (`reason: "not_leader"`).
+  `expresto-server.scheduler.job.skipped` (`reason: "not_leader"`). If the
+  provider throws or rejects (a provider bug), the trigger is treated like a
+  skip with `reason: "provider_error"` and the serialized `error` in the
+  same event: the scheduler keeps its schedule, the reentrancy guard stays
+  free, and node-cron never swallows the rejection without any scheduler
+  visibility.
 - `leaderOnly` without a configured provider keeps the documented
   single-instance behavior: the job runs on every instance. Configure a
   provider whenever more than one instance starts an attached scheduler.
@@ -217,7 +227,7 @@ Execution events:
 | `expresto-server.scheduler.job.timeout`     | An attempt exceeded its `timeout`             |
 | `expresto-server.scheduler.job.retry`       | A failed attempt is retried after `delayMs`   |
 | `expresto-server.scheduler.job.error`       | A run failed; `exhausted` marks retry exhaustion |
-| `expresto-server.scheduler.job.skipped`     | A cron job was skipped (`running` / `not_leader`) |
+| `expresto-server.scheduler.job.skipped`     | A cron job was skipped (`running` / `not_leader` / `provider_error`) |
 | `expresto-server.scheduler.timeout.start`   | A timeout task started                        |
 | `expresto-server.scheduler.timeout.success` | A timeout task finished successfully          |
 | `expresto-server.scheduler.timeout.error`   | A timeout task failed                         |

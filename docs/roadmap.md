@@ -370,9 +370,13 @@ expresto-server.scheduler.job.error
 expresto-server.scheduler.stopped
 ```
 
-- [ ] Add job timeout support
+- [x] Add job timeout support
 
-- [ ] Add job retry support
+- [x] Add job retry support
+
+  Both implemented with Package 5 (ADR-011): per-attempt `timeout`,
+  `retry` with fixed/exponential `backoff`, plus the `provider_error`
+  runtime fault handling from the reliability follow-up (EXPSTO-1N).
 
 Example config:
 
@@ -575,6 +579,12 @@ scheduler job
 security hook
 service registry
 ```
+
+- [x] Make the scheduler reliability path observable at runtime, not just
+      in config: the example's `scheduler-observer` plugin records the job
+      lifecycle events and exposes them under `/api/scheduler/events`; the
+      `resilience` job runs on a seconds-granularity cron so the smoke
+      script asserts a live `job.retry` event (EXPSTO-1N).
 
 ---
 

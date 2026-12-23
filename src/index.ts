@@ -91,6 +91,7 @@ export {
 export { ServiceRegistry } from './lib/services/service-registry';
 export type {
   HealthContributor,
+  HealthContributorOptions,
   ServiceHealthReport,
   ServiceHealthResult,
   ServiceRegisterOptions,
@@ -245,7 +246,9 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
       logger.app.error(`Unhandled EventBus listener error for '${event}'`, error);
     },
   });
-  const services = new ServiceRegistry(eventBus);
+  const services = new ServiceRegistry(eventBus, {
+    defaultHealthContributorTimeoutMs: config.ops?.healthContributorTimeoutMs,
+  });
   const clusterInfo = resolveClusterRuntimeInfo(config);
 
   // Create express app

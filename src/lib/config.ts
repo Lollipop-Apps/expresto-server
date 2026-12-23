@@ -97,6 +97,14 @@ export interface WebsocketRateLimitConfig {
 export interface OpsConfig {
   enabled?: boolean;
   secure?: 'none' | 'basic' | 'jwt';
+  /**
+   * Global default timeout for health contributors (milliseconds). A
+   * contributor that does not settle within this budget is rated failed
+   * with the timeout as detail, so `/__health` keeps answering even when
+   * one probe hangs (ADR-017). Unset means no timeout; a contributor's own
+   * `addHealthContributor(name, fn, { timeoutMs })` overrides this default.
+   */
+  healthContributorTimeoutMs?: number;
 }
 
 export interface ClusterConfig {

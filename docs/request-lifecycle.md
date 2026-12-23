@@ -190,7 +190,12 @@ Failure status codes:
   without an explicit status fail closed with `401` (auth stages
   `beforeAuth`/`afterAuth`) or `403` (authorize stages
   `beforeAuthorize`/`afterAuthorize`)
-- rejection by a `SECURITY` hook → `403 Forbidden`
+- rejection by a `SECURITY` hook that throws `HttpError(403)` →
+  `403 Forbidden`; a generic (status-less) error in the `SECURITY` stage
+  surfaces as `500` instead. The guarded fail-closed fallbacks cover the
+  four pipeline stages; `SECURITY` keeps its long-standing unguarded
+  behaviour, but the request is still rejected and the controller never
+  runs.
 - security mode required but not configured (fail-closed) → `503`
 
 ---
@@ -358,6 +363,9 @@ The HTTP response is returned to the client.
 
 When the response has fully finished, the request-context middleware emits
 the structured `request completed` line including the measured `duration`.
+The hook is the response's `finish` event: a client abort (`close` without
+`finish`) never fires it, so the one-completion-line guarantee covers
+completed responses; aborted requests stay without a completion line.
 
 The request lifecycle ends at this point.
 

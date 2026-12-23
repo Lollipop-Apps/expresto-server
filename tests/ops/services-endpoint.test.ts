@@ -83,6 +83,28 @@ describe('Ops: /__health dependency status', () => {
     expect(res.text).not.toContain('password');
   });
 
+  it('keeps answering when a contributor hangs past its timeout (ADR-017)', async () => {
+    // A contributor that never settles must not block the health answer:
+    // the timeout rates it failed and readiness/liveness stay decidable.
+    registry.addHealthContributor('hangs', () => new Promise(() => undefined), {
+      timeoutMs: 25,
+    });
+
+    const res = await request(app).get('/api/__health');
+
+    expect(res.status).toBe(503);
+    expect(res.body.status).toBe('unhealthy');
+    expect(res.body.liveness).toEqual({ alive: true });
+    expect(res.body.readiness.failedDependencies).toContain('hangs');
+    expect(res.body.dependencies.hangs).toEqual({
+      ok: false,
+      source: 'contributor',
+      detail: "health contributor 'hangs' timed out after 25ms",
+    });
+    // The healthy contributor is still evaluated normally.
+    expect(res.body.dependencies['search-index'].ok).toBe(true);
+  });
+
   it('emits ops.health_read with the dependency outcome', async () => {
     const emit = vi.fn();
     app.locals.eventBus = { emit };

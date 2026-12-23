@@ -21,21 +21,31 @@ export const MAX_REQUEST_ID_LENGTH = 200;
 const UNSAFE_REQUEST_ID_CHARS = /[^A-Za-z0-9._~:@/+=-]/g;
 
 /**
+ * Sanitises and caps a client-supplied requestId without generating one.
+ * Returns `undefined` when nothing usable remains. Shared by the HTTP
+ * middleware and the WebSocket handshake so both correlation surfaces
+ * normalise identically (allowlist + {@link MAX_REQUEST_ID_LENGTH}).
+ */
+export function sanitizeRequestId(
+  headerValue: string | string[] | undefined
+): string | undefined {
+  const raw = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  if (typeof raw !== 'string') {
+    return undefined;
+  }
+  const sanitized = raw
+    .trim()
+    .replace(UNSAFE_REQUEST_ID_CHARS, '')
+    .slice(0, MAX_REQUEST_ID_LENGTH);
+  return sanitized.length > 0 ? sanitized : undefined;
+}
+
+/**
  * Resolves the effective requestId: sanitised client header value when
  * usable, otherwise a freshly generated UUID.
  */
 export function resolveRequestId(headerValue: string | string[] | undefined): string {
-  const raw = Array.isArray(headerValue) ? headerValue[0] : headerValue;
-  if (typeof raw === 'string') {
-    const sanitized = raw
-      .trim()
-      .replace(UNSAFE_REQUEST_ID_CHARS, '')
-      .slice(0, MAX_REQUEST_ID_LENGTH);
-    if (sanitized.length > 0) {
-      return sanitized;
-    }
-  }
-  return randomUUID();
+  return sanitizeRequestId(headerValue) ?? randomUUID();
 }
 
 /** Express request augmented by the framework request-context middleware. */

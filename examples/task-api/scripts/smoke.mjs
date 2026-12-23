@@ -323,6 +323,44 @@ let created;
     existsSync(jobModule),
     jobModule
   );
+
+  // Live retry path (EXPSTO-1N N3): the resilience job runs on a
+  // seconds-granularity cron and fails its first invocation on purpose, so
+  // the scheduler emits a real job.retry within seconds of server start.
+  // Poll the observer-plugin route until it is visible. Deadline 15 s
+  // covers the cron tick (<= 5 s), the synthetic failure and the 500 ms
+  // backoff plus scheduling jitter.
+  let retrySeen = null;
+  const retryDeadline = Date.now() + 15_000;
+  while (!retrySeen && Date.now() < retryDeadline) {
+    try {
+      const res = await fetch(`${base}/api/scheduler/events`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const body = await res.json();
+        retrySeen =
+          (body.events ?? []).find(
+            e =>
+              e.event === 'expresto-server.scheduler.job.retry' && e.job === 'resilience'
+          ) ?? null;
+      }
+    } catch {
+      /* server busy, keep polling */
+    }
+    if (!retrySeen) await new Promise(r => setTimeout(r, 500));
+  }
+  check(
+    'live job.retry event observed for resilience job (observer plugin)',
+    retrySeen !== null,
+    retrySeen
+      ? `attempt ${retrySeen.attempt} -> ${retrySeen.nextAttempt} in ${retrySeen.delayMs}ms (${retrySeen.cause})`
+      : 'no job.retry within 15s'
+  );
+  check(
+    'scheduler observer route requires JWT',
+    (await fetch(`${base}/api/scheduler/events`)).status === 401
+  );
 }
 
 // 9. service registry lifecycle (docs/service-registry.md → "Lifecycle")

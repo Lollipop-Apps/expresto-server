@@ -9,7 +9,7 @@ type EventBusLike = {
  *
  * - `starting`: registered, not yet confirmed ready by the application.
  * - `ready`: the application marked the service usable via `setStatus()`.
- * - `failed`: initialization or shutdown errored, or the app marked failure.
+ * - `failed`: shutdown errored, or the app marked failure via `setStatus()`.
  * - `stopped`: `shutdownAll()` called `shutdown`/`close` successfully.
  */
 export type ServiceStatus = 'starting' | 'ready' | 'failed' | 'stopped';
@@ -58,11 +58,33 @@ export interface ServiceStatusInfo {
  * APIs, feature gates. The function may return `{ ok, detail? }` or a plain
  * boolean, synchronously or as a promise. A throwing contributor counts as
  * failed. `detail` is owner-authored and must never contain secrets.
+ *
+ * A contributor that never settles would block the whole `/__health`
+ * answer; an optional per-contributor timeout (see
+ * `addHealthContributor(name, contributor, { timeoutMs })` or the global
+ * `ops.healthContributorTimeoutMs`) rates a slow or hanging contributor as
+ * failed with the timeout as detail instead (ADR-017).
  */
 export type HealthContributor = () =>
   | ServiceHealthResult
   | boolean
   | Promise<ServiceHealthResult | boolean>;
+
+/** Options accepted by {@link ServiceRegistry.addHealthContributor}. */
+export interface HealthContributorOptions {
+  /**
+   * Maximum time the contributor may take, in milliseconds. When exceeded,
+   * the contribution is rated `{ ok: false }` with the timeout as detail
+   * and the health endpoint keeps answering. Overrides the global
+   * `ops.healthContributorTimeoutMs` for this contributor.
+   */
+  timeoutMs?: number;
+}
+
+type HealthContributorEntry = {
+  contributor: HealthContributor;
+  timeoutMs?: number;
+};
 
 function normalizeDependsOn(name: string, dependsOn: string[] | undefined): string[] {
   if (dependsOn === undefined) {
@@ -114,11 +136,16 @@ export class ServiceRegistry {
   private readonly lifecycleNames = new Set<string>();
   private readonly statuses = new Map<string, ServiceStatus>();
   private readonly dependencies = new Map<string, string[]>();
-  private readonly healthContributors = new Map<string, HealthContributor>();
+  private readonly healthContributors = new Map<string, HealthContributorEntry>();
   private readonly eventBus?: EventBusLike;
+  private readonly defaultContributorTimeoutMs?: number;
 
-  constructor(eventBus?: EventBusLike) {
+  constructor(
+    eventBus?: EventBusLike,
+    opts?: { defaultHealthContributorTimeoutMs?: number }
+  ) {
     this.eventBus = eventBus;
+    this.defaultContributorTimeoutMs = opts?.defaultHealthContributorTimeoutMs;
   }
 
   private emit(event: string, context: Record<string, unknown>): void {
@@ -398,17 +425,27 @@ export class ServiceRegistry {
   /**
    * Registers (or replaces) a named {@link HealthContributor}. Contributors
    * appear next to lifecycle health in the ops `/__health` dependency report.
-   * Fails closed on empty names or non-function contributors.
+   * Fails closed on empty names or non-function contributors. An optional
+   * `timeoutMs` bounds how long this contributor may take; without it the
+   * global `ops.healthContributorTimeoutMs` applies (ADR-017).
    */
-  addHealthContributor(name: string, contributor: HealthContributor): void {
+  addHealthContributor(
+    name: string,
+    contributor: HealthContributor,
+    options?: HealthContributorOptions
+  ): void {
     if (typeof name !== 'string' || name.length === 0) {
       throw new Error('Health contributor name must be a non-empty string.');
     }
     if (typeof contributor !== 'function') {
       throw new Error(`Health contributor '${name}' must be a function.`);
     }
+    const timeoutMs = options?.timeoutMs;
+    if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1)) {
+      throw new Error(`Health contributor '${name}' timeoutMs must be a positive integer.`);
+    }
     const replaced = this.healthContributors.has(name);
-    this.healthContributors.set(name, contributor);
+    this.healthContributors.set(name, { contributor, timeoutMs });
     this.emit('expresto-server.services.health_contributor.added', { name, replaced });
   }
 
@@ -432,13 +469,17 @@ export class ServiceRegistry {
    * Runs every {@link HealthContributor} and returns
    * `Record<name, ServiceHealthResult>` in registration order. A contributor
    * that throws (or rejects) counts as failed with the error message as
-   * detail; results are normalized exactly like `health()` results.
+   * detail; results are normalized exactly like `health()` results. A
+   * contributor configured with a timeout that elapses before it settles is
+   * rated failed with the timeout as detail; the run never waits for it
+   * (ADR-017).
    */
   async healthContributions(): Promise<Record<string, ServiceHealthResult>> {
     const reports: Record<string, ServiceHealthResult> = {};
-    for (const [name, contributor] of this.healthContributors) {
+    for (const [name, entry] of this.healthContributors) {
+      const timeoutMs = entry.timeoutMs ?? this.defaultContributorTimeoutMs;
       try {
-        reports[name] = normalizeHealthResult(await contributor());
+        reports[name] = normalizeHealthResult(await this.runContributor(name, entry.contributor, timeoutMs));
       } catch (err) {
         reports[name] = {
           ok: false,
@@ -447,6 +488,32 @@ export class ServiceRegistry {
       }
     }
     return reports;
+  }
+
+  /**
+   * Awaits a contributor, optionally racing it against `timeoutMs`. The
+   * timer is always cleared, and the losing promise is neutralized so a
+   * late rejection can never surface as an unhandled rejection.
+   */
+  private runContributor(
+    name: string,
+    contributor: HealthContributor,
+    timeoutMs: number | undefined
+  ): Promise<unknown> {
+    const running = Promise.resolve().then(contributor);
+    if (timeoutMs === undefined) {
+      return running;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`health contributor '${name}' timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
+    });
+    timeout.catch(() => undefined);
+    return Promise.race([running, timeout]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer);
+    });
   }
 
   /**

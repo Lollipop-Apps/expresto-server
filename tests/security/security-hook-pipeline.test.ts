@@ -379,6 +379,10 @@ describe('SecurityProvider hook pipeline', () => {
       meta: RouteSecurityMeta;
       status: number;
       message: string;
+      // Sync throws and async rejections run through different code paths
+      // (listener throw vs. awaited rejection in HookManager.emit); both
+      // stages must stay covered (EXPSTO-1N scope-3, criterion 11).
+      style: 'sync' | 'async-rejection';
     }> = [
       {
         name: 'beforeAuth',
@@ -386,6 +390,7 @@ describe('SecurityProvider hook pipeline', () => {
         meta: jwtMeta,
         status: 401,
         message: 'Unauthorized',
+        style: 'sync',
       },
       {
         name: 'afterAuth',
@@ -393,6 +398,7 @@ describe('SecurityProvider hook pipeline', () => {
         meta: jwtMeta,
         status: 401,
         message: 'Unauthorized',
+        style: 'sync',
       },
       {
         name: 'beforeAuthorize',
@@ -400,6 +406,7 @@ describe('SecurityProvider hook pipeline', () => {
         meta: publicMeta,
         status: 403,
         message: 'Forbidden',
+        style: 'async-rejection',
       },
       {
         name: 'afterAuthorize',
@@ -407,13 +414,17 @@ describe('SecurityProvider hook pipeline', () => {
         meta: publicMeta,
         status: 403,
         message: 'Forbidden',
+        style: 'async-rejection',
       },
     ];
 
     for (const testCase of cases) {
-      it(`${testCase.name} throwing a plain error rejects fail-closed with ${testCase.status}`, async () => {
+      it(`${testCase.name} throwing a plain error (${testCase.style}) rejects fail-closed with ${testCase.status}`, async () => {
         const { hooks, seen, provider } = setup();
         hooks.on(testCase.hook, () => {
+          if (testCase.style === 'async-rejection') {
+            return Promise.reject(new Error('boom'));
+          }
           throw new Error('boom');
         });
 

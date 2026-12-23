@@ -106,7 +106,10 @@ Semantics:
   peers occupy per-IP counters; rejected handshakes never count.
 - Connection scope: a handshake over `maxConnectionsPerIp` is rejected with
   `Too many connections` (there is no socket to disconnect yet). The slot is
-  released when the socket disconnects.
+  released when the socket disconnects. This rejection deliberately emits
+  only `expresto-server.websocket.ratelimited` (`scope: "connection"`) and
+  no `websocket.error`; the error event stays reserved for auth and
+  internal faults.
 - Message scope: the violating message is never relayed to the EventBus.
   With `action: "disconnect"` the socket is closed; with `action: "drop"`
   the socket stays connected and over-limit messages are silently discarded
@@ -117,7 +120,12 @@ Semantics:
   `error`) do not count as messages.
 - The client IP is the first `x-forwarded-for` entry when present, otherwise
   the socket address. Behind a proxy, normalize `x-forwarded-for` at the
-  proxy.
+  proxy. Trust model (ADR-015): without a proxy in front, that header is
+  client-supplied and spoofable, so `maxConnectionsPerIp` can be evaded by
+  sending distinct `x-forwarded-for` values; the limit assumes the
+  documented reverse-proxy deployment. The per-socket message scope is
+  unaffected. A `trustProxy`-style opt-in that ignores the header when no
+  proxy is configured is a future option, not implemented.
 - Counters are per process. This matches the supported runtime, which
   rejects `websocket.enabled` together with `cluster.enabled`.
 
@@ -138,7 +146,9 @@ The verified JWT payload is stored in `socket.data.auth`.
 Framework WebSocket log lines are structured (JSON application log) and
 carry `module: "websocket"` plus the same `requestId` as
 `socket.context.requestId`, so HTTP handshake correlation and log
-correlation use one identifier.
+correlation use one identifier. The `x-request-id` handshake header is
+normalised exactly like on the HTTP path (same allowlist and 200-character
+cap); unlike HTTP no id is generated when the header is absent.
 
 ---
 
@@ -154,8 +164,15 @@ The framework emits:
 
 Handshake failures emit `expresto-server.websocket.error` with a reason such as:
 
+- `jwt_not_configured`
 - `missing_token`
 - `invalid_token`
+- `rate_limit_error` (internal limiter fault; the connection is still
+  rejected fail-closed)
+
+Rate-limit policy rejections are the deliberate exception: they emit only
+`expresto-server.websocket.ratelimited` (see "Rate Limiting"), no
+`websocket.error`.
 
 Runtime-stage errors additionally carry the offending `socketContext` in the
 payload (beyond `stage`, `reason`, `socketId`, `requestId`, and `error`).

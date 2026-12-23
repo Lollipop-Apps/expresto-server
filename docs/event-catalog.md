@@ -141,6 +141,10 @@ Payload:
   context?: object
   stage: "handshake" | "runtime"
   reason?: string
+  // handshake reasons: "jwt_not_configured" | "missing_token" |
+  // "invalid_token" | "rate_limit_error" (internal limiter fault,
+  // connection still rejected fail-closed). Rate-limit policy rejections
+  // are NOT error events; they emit websocket.ratelimited only.
   socketId?: string
   requestId?: string
   error?: string
@@ -207,6 +211,9 @@ Payload:
 is already at `maxConnectionsPerIp` authenticated connections. `scope:
 "message"` means a socket sent more than `maxMessagesPerSocket` messages
 inside the window; `action` then shows what the manager did with the socket.
+In `scope: "connection"` the `action` field reflects the configured policy,
+not an executed socket action (there is no socket to act on yet). Connection
+rejections do not emit `expresto-server.websocket.error`.
 
 ---
 
@@ -409,9 +416,15 @@ Payload:
   ts: string
   source: "scheduler-service"
   job: string
-  reason: "running" | "not_leader"
+  reason: "running" | "not_leader" | "provider_error"
+  error?: { name?: string; message: string; stack?: string }  // provider_error only
 }
 ```
+
+`reason: "provider_error"` means the configured lock provider's
+`isLeader()` threw or rejected at trigger time; the scheduler treats it
+like a skip, keeps its schedule, and releases no reentrancy state (the run
+never started).
 
 ### expresto-server.scheduler.timeout.start / .success / .error
 

@@ -497,13 +497,23 @@ attempt, not the attempt itself.
    new, and `.job.error` carries `attempts`, `cause`, and `exhausted` to make
    retry exhaustion an explicit outcome instead of an inferred one.
 3. Lock contract: a public `SchedulerLockProvider { id?; isLeader() }`
-   interface. `scheduler.lockProvider` resolves exactly like a job module
-   (ServiceRegistry key first, then module path) at scheduler start; failure
-   to resolve aborts scheduler startup with
+   interface. `scheduler.lockProvider` resolves through the same lookup
+   order as a job module (ServiceRegistry key first, then module path) at
+   scheduler start. The failure behaviour differs on purpose: on a contract
+   violation there is no fallback to the module path, a registry hit
+   without a valid `isLeader()` aborts immediately, just like an
+   unresolvable key; both paths abort scheduler startup with
    `expresto-server.scheduler.startup_error` (`reason:
    "lock_provider_unresolved"`). `leaderOnly` without a provider keeps the
    previous single-instance behavior. The framework ships no lock backend;
    election stays infrastructure.
+4. Runtime provider faults: if `isLeader()` throws or rejects during a
+   trigger, the run is skipped like a `false` answer but with
+   `expresto-server.scheduler.job.skipped` (`reason: "provider_error"`) and
+   the serialized error. Without this, node-cron would swallow the
+   rejection into its own logger and every scheduler-side visibility would
+   be lost; the scheduler keeps its schedule and the reentrancy guard
+   stays untouched.
 
 ## Consequences
 
@@ -743,6 +753,13 @@ what the default should be.
    back to the socket address, matching the documented reverse-proxy
    deployment model. Counters are per process; the supported runtime
    rejects `websocket.enabled` together with `cluster.enabled` anyway.
+   Accepted trust boundary: without a proxy in front, `x-forwarded-for` is
+   client-supplied, so `maxConnectionsPerIp` is spoofable by sending
+   distinct header values; deployments without a proxy must not rely on
+   that dimension (the per-socket message scope is unaffected). A
+   `trustProxy`-style opt-in that ignores the header unless a trusted
+   proxy is configured is a future option, deliberately not implemented
+   here.
 
 ## Consequences
 
@@ -759,6 +776,94 @@ what the default should be.
 - `enabled: true` without any limit logs a startup warning instead of
   failing: misconfiguration should be loud, not fatal, for an optional
   hardening feature.
+
+---
+
+# ADR-016 — JSON Log Layout: Single Plain-Object Lines Serialize as Objects
+
+## Context
+
+EXPSTO-6 introduced the structured logger, whose canonical emission is one
+plain object per line. log4js always stores log arguments as an array, so
+the JSON layout originally wrapped every line as `data: [ … ]`, including
+single-object calls (`data: [ { … } ]`). Consumers had to index into
+`data[0]` to read structured fields, which is awkward and hides typos. The
+framework itself never emitted single-object lines before EXPSTO-6, and no
+in-repo consumer reads `data[0]`; the only JSON reader (`/__logs`) tails
+raw lines without parsing.
+
+## Decision
+
+1. The custom `json` layout (`src/lib/setupLogger.ts`) detects lines whose
+   payload is exactly one plain object (`isStructuredSingle`: array of
+   length one, element is a non-null non-array object) and serializes
+   `data` as that object: `data: { … }`. Field access becomes
+   `data.requestId` instead of `data[0].requestId`.
+2. Everything else keeps the array form. Multi-argument calls, scalar
+   calls, and array arguments serialize exactly as before, so legacy
+   output stays value-compatible.
+3. The rule is about the shape of the call, not the caller: consumer code
+   that already passed a single plain object to `logger.app.info(...)`
+   changes output form with this version. That is the intentional,
+   documented compatibility rule: single plain object means "this is a
+   structured line".
+
+## Consequences
+
+- Structured lines are directly queryable (`jq '.data.requestId'`) without
+  array unwrapping, and the sorted-key determinism rule applies inside
+  `data`.
+- Any external log pipeline that special-cased `data[0]` for framework
+  lines must read `data` as an object for structured lines; the array form
+  remains for everything else, and both forms are documented in
+  `docs/configuration.md`.
+- The framework promises no heuristic redaction inside `data`; owners keep
+  that responsibility (same boundary as ADR-012/013).
+
+---
+
+# ADR-017 — Per-Contributor Health Timeout: Optional, Contract Field Plus Global Default
+
+## Context
+
+`/__health` evaluates lifecycle `health()` and all health contributors per
+request. A contributor that never settles (hung database connection, dead
+external API without its own timeout) blocks the whole answer, including
+the liveness statement the endpoint is supposed to keep dependency-free.
+Throwing contributors were already rated failed; hanging ones were not
+recoverable (Giovanni review EXPSTO-3, N2).
+
+## Decision
+
+1. `addHealthContributor(name, fn, { timeoutMs? })` accepts an optional
+   per-contributor budget (positive integer, validated at registration).
+   The contributor owner declares it because only the owner knows the
+   dependency's normal latency.
+2. `ops.healthContributorTimeoutMs` provides a global default for
+   contributors registered without their own value.
+3. Both are opt-in: unset means no timeout, so existing deployments keep
+   their exact behavior (same philosophy as ADR-015's inert default).
+4. A contributor that exceeds its budget is rated
+   `{ ok: false, detail: "health contributor '<name>' timed out after <n>ms" }`
+   by `healthContributions()`; the evaluation never waits for it, and the
+   endpoint keeps answering. The timer is always cleared and the losing
+   promise neutralized (no unhandled rejections from a late settle).
+5. Scope stays contributors. Lifecycle `health()` calls remain governed by
+   ADR-012 (owner-owned, no framework timeout) to avoid silently changing
+   semantics of already-merged surfaces; if ops pressure grows, extending
+   the same default to `health()` is a separate decision.
+
+## Consequences
+
+- One hanging contributor can no longer take down the health verdict; it
+  shows up as a failed dependency with an explicit timeout detail, which
+  readiness gates and alerting can consume like any other failure.
+- Two small additive surfaces: one optional parameter on
+  `addHealthContributor`, one optional `ops` config key; both documented in
+  `docs/service-registry.md`, `docs/operations.md`, and
+  `docs/configuration.md`.
+- Contributors racing their own internal timeouts keep working; the
+  framework budget is only the outer bound.
 
 ---
 

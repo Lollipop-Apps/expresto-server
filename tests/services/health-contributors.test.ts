@@ -108,4 +108,57 @@ describe('ServiceRegistry: health contributors', () => {
       expect.objectContaining({ serviceCount: 3 })
     );
   });
+
+  it('rates a contributor that exceeds its timeoutMs as failed with the timeout as detail', async () => {
+    const registry = new ServiceRegistry();
+    registry.addHealthContributor('hangs', () => new Promise(() => undefined), { timeoutMs: 25 });
+    registry.addHealthContributor(
+      'slow-but-ok',
+      async () => {
+        await new Promise(resolve => setTimeout(resolve, 5));
+        return true;
+      },
+      { timeoutMs: 500 }
+    );
+
+    const reports = await registry.healthContributions();
+    expect(reports.hangs).toEqual({
+      ok: false,
+      detail: "health contributor 'hangs' timed out after 25ms",
+    });
+    expect(reports['slow-but-ok']).toEqual({ ok: true });
+  });
+
+  it('applies the global default timeout from the registry options', async () => {
+    const registry = new ServiceRegistry(undefined, { defaultHealthContributorTimeoutMs: 25 });
+    registry.addHealthContributor('hangs', () => new Promise(() => undefined));
+    registry.addHealthContributor('fast', async () => true);
+    // Per-contributor override beats the global default.
+    registry.addHealthContributor(
+      'patient',
+      async () => {
+        await new Promise(resolve => setTimeout(resolve, 40));
+        return { ok: true, detail: 'took its time' };
+      },
+      { timeoutMs: 500 }
+    );
+
+    const reports = await registry.healthContributions();
+    expect(reports.hangs).toEqual({
+      ok: false,
+      detail: "health contributor 'hangs' timed out after 25ms",
+    });
+    expect(reports.fast).toEqual({ ok: true });
+    expect(reports.patient).toEqual({ ok: true, detail: 'took its time' });
+  });
+
+  it('rejects an invalid timeoutMs on registration', () => {
+    const registry = new ServiceRegistry();
+    expect(() => registry.addHealthContributor('x', () => true, { timeoutMs: 0 })).toThrow(
+      "Health contributor 'x' timeoutMs must be a positive integer."
+    );
+    expect(() => registry.addHealthContributor('y', () => true, { timeoutMs: 1.5 })).toThrow(
+      "Health contributor 'y' timeoutMs must be a positive integer."
+    );
+  });
 });
