@@ -1,0 +1,25 @@
+{
+  "port": 3011,
+  "contextRoot": "/api",
+  "controllersPath": "./tests/controllers",
+  "log": {
+    "access": "/dev/null",
+    "application": "/dev/null",
+    "level": "DEBUG"
+  },
+  "scheduler": {
+    "enabled": true,
+    "mode": "attached",
+    "lockProvider": "app-lock",
+    "jobs": {
+      "reliable": {
+        "enabled": true,
+        "cron": "*/5 * * * *",
+        "module": "./tests/jobs/dummy.job.ts",
+        "timeout": 2000,
+        "retry": 2,
+        "backoff": { "mode": "exponential", "baseMs": 250, "maxMs": 2000 }
+      }
+    }
+  }
+}

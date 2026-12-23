@@ -112,11 +112,15 @@ silently ignored.
 | `scheduler.enabled`                | Enables the scheduler bootstrap                                                     |
 | `scheduler.mode`                   | `attached` or `standalone`                                                          |
 | `scheduler.timezone`               | Default timezone for cron jobs                                                      |
+| `scheduler.lockProvider`           | Service key or module path of a `SchedulerLockProvider` for `leaderOnly` jobs       |
 | `scheduler.jobs.<name>.enabled`    | Enables or disables an individual job                                               |
 | `scheduler.jobs.<name>.cron`       | Cron expression for the job                                                         |
 | `scheduler.jobs.<name>.module`     | Service key or module path for the job                                              |
 | `scheduler.jobs.<name>.timezone`   | Optional per-job timezone override                                                  |
-| `scheduler.jobs.<name>.leaderOnly` | Skips job execution on non-leader instances when leader checks are configured       |
+| `scheduler.jobs.<name>.leaderOnly` | Skips job execution unless the configured lock provider reports leadership          |
+| `scheduler.jobs.<name>.timeout`    | Per-attempt execution timeout in milliseconds (integer ≥ 1)                         |
+| `scheduler.jobs.<name>.retry`      | Extra attempts after the first failed attempt (integer ≥ 0)                         |
+| `scheduler.jobs.<name>.backoff`    | `{ mode: "fixed"|"exponential", baseMs, maxMs? }` delay between retries; requires `retry` |
 | `scheduler.jobs.<name>.options`    | Arbitrary JSON payload passed to `run(ctx, options)`                                |
 | `websocket.enabled`                | Enables Socket.IO on the shared HTTP server                                         |
 | `websocket.path`                   | Socket.IO path                                                                      |

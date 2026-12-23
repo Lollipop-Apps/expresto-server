@@ -4,6 +4,9 @@ import type { ValidateFunction } from 'ajv';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import middlewareConfigSchema from '../../middleware.config.schema.json';
+import type { SchedulerConfig, SchedulerJobConfig } from './scheduler/types';
+
+export type { SchedulerConfig, SchedulerJobConfig };
 
 let validate: ValidateFunction | null = null;
 
@@ -28,22 +31,6 @@ export interface AuthConfig {
     enabled?: boolean;
     users?: Record<string, string> | Array<{ username: string; password: string }>;
   };
-}
-
-export interface SchedulerJobConfig {
-  enabled: boolean;
-  cron: string;
-  module: string;
-  timezone?: string;
-  leaderOnly?: boolean;
-  options?: Record<string, unknown>;
-}
-
-export interface SchedulerConfig {
-  enabled: boolean;
-  mode?: 'attached' | 'standalone';
-  timezone?: string;
-  jobs: Record<string, SchedulerJobConfig>;
 }
 
 export interface WebsocketConfig {
