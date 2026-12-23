@@ -69,7 +69,14 @@
     }
   },
   "websocket": {
-    "enabled": true
+    "enabled": true,
+    "rateLimit": {
+      "enabled": true,
+      "windowMs": 60000,
+      "maxMessagesPerSocket": 10,
+      "maxConnectionsPerIp": 5,
+      "action": "disconnect"
+    }
   },
   "plugins": [
     {

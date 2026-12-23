@@ -254,6 +254,38 @@ let created;
   anon.close();
 }
 
+// 7b. WebSocket rate limiting (docs/websocket.md → "Rate Limiting")
+{
+  const rl = config.websocket?.rateLimit;
+  check(
+    'WS rate limit configured in example',
+    rl?.enabled === true &&
+      Number.isInteger(rl?.maxMessagesPerSocket) &&
+      rl.maxMessagesPerSocket > 0 &&
+      Number.isInteger(rl?.maxConnectionsPerIp) &&
+      rl.maxConnectionsPerIp > 0 &&
+      ['disconnect', 'drop'].includes(rl?.action)
+  );
+
+  const socket = io(base, {
+    path: '/socket.io',
+    auth: { token },
+    transports: ['websocket'],
+    reconnection: false,
+  });
+  const limited = await new Promise(resolve => {
+    socket.on('connect', () => {
+      for (let i = 0; i < rl.maxMessagesPerSocket + 5; i++) {
+        socket.emit('smoke:flood', { i });
+      }
+    });
+    socket.on('disconnect', () => resolve(true));
+    setTimeout(() => resolve(false), 5000);
+  });
+  check('WS flood over maxMessagesPerSocket is disconnected', limited);
+  socket.close();
+}
+
 // 8. scheduler reliability surface (docs/scheduler.md → "Reliability")
 {
   const reliabilityJob = config.scheduler?.jobs?.resilience;
