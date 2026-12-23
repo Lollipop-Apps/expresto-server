@@ -106,8 +106,18 @@ let created;
   check('GET /api/admin/stats wrong creds -> 401', bad.status === 401);
 }
 
-// 5. plugin-provided route + recorded auth events
+// 5. plugin-provided route + security hook pipeline + recorded auth events
 {
+  const blocked = await fetch(`${base}/api/tasks`, {
+    headers: { authorization: `Bearer ${token}`, 'x-demo-block': 'true' },
+  });
+  const blockedBody = await blocked.json().catch(() => ({}));
+  check(
+    'GET /api/tasks with x-demo-block -> 403 (beforeAuthorize hook rule)',
+    blocked.status === 403 && String(blockedBody?.error?.message ?? '').includes('demo rule'),
+    `status ${blocked.status}`
+  );
+
   const res = await fetch(`${base}/api/audit/recent`, {
     headers: { authorization: `Bearer ${token}` },
   });
@@ -116,6 +126,15 @@ let created;
     'GET /api/audit/recent (plugin route) records decisions',
     res.status === 200 && Array.isArray(body.entries) && body.entries.length > 0,
     `${body.entries?.length ?? 0} entries`
+  );
+  check(
+    'audit entries carry allowed and denied results (event payload contract)',
+    (body.entries ?? []).some(e => e.result === 'allowed') &&
+      (body.entries ?? []).some(e => e.result === 'denied')
+  );
+  check(
+    'afterAuth hook recorded authentications',
+    Array.isArray(body.authEvents) && body.authEvents.some(e => e.user?.sub === 'smoke-user')
   );
 }
 
