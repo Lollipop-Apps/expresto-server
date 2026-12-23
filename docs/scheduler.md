@@ -26,6 +26,7 @@ Supported modes:
     "enabled": true,
     "mode": "attached",
     "timezone": "Europe/Berlin",
+    "lockProvider": "app-lock",
     "jobs": {
       "cleanup": {
         "enabled": true,
@@ -105,6 +106,50 @@ Semantics:
 - The schema requires `retry` whenever `backoff` is configured, so a
   backoff can never be silently ineffective.
 
+## Lock / Leader Contract
+
+For multi-instance deployments, `leaderOnly` jobs are gated by a public
+lock-provider contract instead of process-local guessing:
+
+```ts
+import type { SchedulerLockProvider } from 'expresto-server';
+
+const lock: SchedulerLockProvider = {
+  id: 'redis-lock',
+  async isLeader() {
+    return myRedisLockHolder.isLeader(); // whatever "leader" means for your infra
+  },
+};
+
+export = lock;
+```
+
+Contract rules:
+
+- Set `scheduler.lockProvider` to a ServiceRegistry key or a module path.
+  Resolution follows exactly the same rules as `scheduler.jobs.<name>.module`
+  (see "Job Resolution"): registry first, then module-path import.
+- The provider must be resolvable when the scheduler starts. That is the case
+  for providers registered by plugins (plugins load before the scheduler) or
+  by `LifecycleHook.STARTUP` listeners, and for providers referenced as module
+  paths. A provider that cannot be resolved or does not implement the
+  contract aborts scheduler startup with
+  `expresto-server.scheduler.startup_error` (`reason: "lock_provider_unresolved"`).
+- Before every trigger of a `leaderOnly` job the scheduler calls
+  `isLeader()`. While it returns `false`, the run is skipped with
+  `expresto-server.scheduler.job.skipped` (`reason: "not_leader"`).
+- `leaderOnly` without a configured provider keeps the documented
+  single-instance behavior: the job runs on every instance. Configure a
+  provider whenever more than one instance starts an attached scheduler.
+- Cluster mode is orthogonal: the clustered CLI bootstrap already prevents
+  non-leader workers from starting the attached scheduler at all
+  (see "Cluster interaction" below). A lock provider adds application-level
+  election on top, e.g. across hosts.
+
+The framework ships no lock backend on purpose; leader election is
+infrastructure (Redis, ZooKeeper, DB lease, …). The contract only standardizes
+how the scheduler asks "am I the leader?".
+
 ## Runtime Behavior
 
 - Scheduler startup happens immediately after `LifecycleHook.STARTUP`.
@@ -112,10 +157,11 @@ Semantics:
 - Each job has a reentrancy guard, so the same job is not executed in parallel.
   A timed-out attempt releases the guard, so a hung job cannot wedge later
   triggers.
-- `leaderOnly` jobs are skipped when the scheduler was constructed with a
-  `leaderCheck` callback. The standard `createServer()`/CLI bootstrap does not
-  pass one; cluster leader selection is handled one level up (non-leader
-  workers do not start the attached scheduler at all).
+- `leaderOnly` jobs consult the configured `scheduler.lockProvider`
+  (see "Lock / Leader Contract" above). The standard `createServer()`/CLI
+  bootstrap without a `lockProvider` performs no leader check; cluster leader
+  selection is handled one level up (non-leader workers do not start the
+  attached scheduler at all).
 - Scheduler shutdown cancels all registered tasks before service shutdown.
 
 Cluster interaction:
@@ -156,6 +202,7 @@ Lifecycle `reason` values currently include:
 - `cluster_bootstrap_required`
 - `cluster_worker_non_leader`
 - `initialization_failed`
+- `lock_provider_unresolved`
 
 (`standalone_with_cluster` exists as a legacy reason value but is unreachable
 through the standard bootstrap, because cluster validation rejects the

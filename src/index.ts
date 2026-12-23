@@ -83,7 +83,13 @@ export type {
 } from './lib/plugins/runtime';
 export { signToken, verifyToken } from './lib/security/jwt';
 export type { SupportedHmacAlg } from './lib/security/jwt';
-export type { SchedulerMode, SchedulerModule } from './lib/scheduler/types';
+export type {
+  SchedulerBackoffMode,
+  SchedulerJobBackoffConfig,
+  SchedulerLockProvider,
+  SchedulerMode,
+  SchedulerModule,
+} from './lib/scheduler/types';
 export type { ExtHandler, ExtNext, ExtRequest, ExtResponse, SecurityMode } from './lib/types';
 
 export interface ExprestoRuntime {

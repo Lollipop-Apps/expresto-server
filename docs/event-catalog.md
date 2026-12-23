@@ -337,9 +337,11 @@ Payload: standard event payload (`ts`, `source`, `context`).
 
 ### expresto-server.scheduler.startup_error
 
-Emitted when scheduler bootstrap fails. Note: the `cluster.enabled` +
-`scheduler.mode: "standalone"` rejection does not reach this event — it is
-rejected earlier by cluster validation, before the EventBus exists.
+Emitted when scheduler bootstrap fails — including an unresolvable
+`scheduler.lockProvider` (`reason: "lock_provider_unresolved"`). Note: the
+`cluster.enabled` + `scheduler.mode: "standalone"` rejection does not reach
+this event — it is rejected earlier by cluster validation, before the
+EventBus exists.
 
 Payload:
 
@@ -347,6 +349,7 @@ Payload:
 {
   ts: string
   source: "scheduler-runtime"
+  reason: string
   mode: string
   error: object
 }
