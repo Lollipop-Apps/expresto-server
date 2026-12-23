@@ -8,7 +8,8 @@ full: true
 # Metrics and Monitoring
 
 expresto-server includes built-in Prometheus metrics and lightweight OpenTelemetry
-request tracing.
+request tracing. The JSON diagnostics endpoints (`/__health`, `/__services`,
+`/__config`, ...) are documented in [ops endpoints](./operations.md).
 
 ## Prometheus
 

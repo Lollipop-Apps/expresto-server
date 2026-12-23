@@ -238,6 +238,7 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
   app.locals.config = config;
   app.locals.services = services;
   app.locals.cluster = clusterInfo;
+  app.locals.logger = logger;
   let runtimeServer: HttpServer | undefined;
   let wsManager: WebSocketManager | undefined;
 

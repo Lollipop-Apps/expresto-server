@@ -421,12 +421,20 @@ Operational endpoints emit:
 ```
 expresto-server.ops.health_read
 expresto-server.ops.routes_read
+expresto-server.ops.services_read
 expresto-server.ops.config_read
 expresto-server.ops.config_error
 expresto-server.ops.logs_read
 expresto-server.ops.logs_error
 expresto-server.ops.logs_not_found
+expresto-server.ops.loglevel_read
+expresto-server.ops.loglevel_changed
+expresto-server.ops.loglevel_error
 ```
+
+`ops.loglevel_changed` carries `from` and `to` objects with the
+`application`/`access` levels before and after the change.
+`ops.health_read` carries the outcome (`status`, `failedDependencies`).
 
 All payloads follow:
 
