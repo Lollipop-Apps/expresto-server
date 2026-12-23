@@ -312,12 +312,24 @@ Stable release gate:
 - operational behavior remains fail-closed where required
 - example project demonstrates the supported operational setup
 
-## Unreleased (in main, not yet published)
+## 1.4.0-beta
 
-Status: merged into `main` after `1.1.0-beta.1`; no npm version assigned yet.
+Status: staged for npm publish (pending 2FA staged approval)
 
-Feature set currently in `main` and not part of any published package:
+Goal: make everything merged into `main` after `1.1.0-beta.1` installable as
+the next prerelease. Because this tree carries the tentative `1.3.0` and
+`1.4.0` scopes together, the prerelease is numbered against the higher target
+(`1.4.0`): a prerelease's contents must be a subset of its stable release.
+Published on the `latest` dist-tag (no stable release exists; `latest`
+previously pointed at the superseded `1.1.0-beta`).
 
+Release notes:
+
+- [1.4.0-beta](./release-notes/1.4.0-beta.md)
+
+Included feature set:
+
+- everything from `1.1.0-beta.1`
 - scheduler reliability: per-job `timeout`, `retry` with fixed/exponential
   `backoff`, `job.timeout`/`job.retry` events, and `provider_error`
   leader-lock handling (Package 5, ADR-011, EXPSTO-1/1N)
@@ -336,8 +348,12 @@ Feature set currently in `main` and not part of any published package:
 - example app (`examples/task-api`) extended with rate-limit, request-id, and
   live scheduler-retry smoke checks
 
-These features land in the tentative `1.3.0`/`1.4.0` scopes below once the
-next prerelease is cut; this document assigns no new version.
+Release gate:
+
+- full test suite, lint, and build green
+- example app smoke script green against the packed package
+- [ ] published: `1.4.0-beta` on npm (`latest` and `beta` dist-tags),
+  consumer-side install verified
 
 ## Version Mapping Summary
 
@@ -349,6 +365,7 @@ next prerelease is cut; this document assigns no new version.
 - `1.1.0`: stable release target for Packages 2 and 3
 - `1.2.0`: Package 1 example project plus example refresh
 - `1.3.0`: Package 5 plus example refresh
+- `1.4.0-beta`: prerelease carrying Packages 5 and 6 plus security hooks, WebSocket rate limiting, and structured logging (staged for npm publish on `latest`)
 - `1.4.0`: Package 6 plus example refresh
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-24_
