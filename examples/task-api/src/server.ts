@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { createServer, type ExprestoRuntime } from 'expresto-server';
+import { CacheService } from './services/cache.service';
 import { TaskService } from './services/task.service';
 
 /**
@@ -20,11 +21,21 @@ interface EventEnvelope {
 async function main(): Promise<void> {
   const runtime = await createServer(configPath);
 
-  // Register the task store as a lifecycle service: the framework calls its
-  // shutdown() during graceful shutdown (docs/service-registry.md).
+  // Register app services as lifecycle services: the framework calls their
+  // shutdown() during graceful shutdown, in reverse dependency order
+  // (docs/service-registry.md → "Lifecycle").
   // (Lifecycle hooks like STARTUP already ran inside createServer(); app
   // services are registered directly on the returned runtime.)
-  runtime.services.register('tasks', new TaskService());
+  runtime.services.register('cache', new CacheService());
+  runtime.services.register('tasks', new TaskService(), { dependsOn: ['cache'] });
+
+  // Lifecycle surface: resolve the startup order, publish readiness, and
+  // collect health() results from every lifecycle service.
+  const startupOrder = runtime.services.resolveStartupOrder();
+  runtime.services.setStatus('cache', 'ready');
+  runtime.services.setStatus('tasks', 'ready');
+  const health = await runtime.services.healthAll();
+  runtime.logger.app.info('Service registry lifecycle ready', { order: startupOrder, health });
 
   let io: ReturnType<ExprestoRuntime['getSocketServer']> | undefined;
 

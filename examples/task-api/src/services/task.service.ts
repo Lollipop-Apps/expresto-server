@@ -1,3 +1,5 @@
+import type { ServiceHealthResult } from 'expresto-server';
+
 export interface Task {
   id: number;
   title: string;
@@ -51,6 +53,11 @@ export class TaskService {
       }
     }
     return removed;
+  }
+
+  /** Health surface picked up by ServiceRegistry.healthAll(). */
+  health(): ServiceHealthResult {
+    return { ok: true, detail: `${this.tasks.size} tasks in store` };
   }
 
   /** Lifecycle method picked up by ServiceRegistry.shutdownAll(). */

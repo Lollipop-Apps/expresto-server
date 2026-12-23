@@ -204,6 +204,31 @@ let created;
   );
 }
 
+// 9. service registry lifecycle (docs/service-registry.md → "Lifecycle")
+{
+  const body = await (await fetch(`${base}/api/meta`)).json();
+  const svcs = body.services ?? {};
+  const order = svcs.startupOrder ?? [];
+  check(
+    'registry startup order resolves dependsOn (cache before tasks)',
+    order.includes('cache') &&
+      order.includes('tasks') &&
+      order.indexOf('cache') < order.indexOf('tasks'),
+    order.join(' -> ')
+  );
+  check(
+    'registry statuses tracked (cache/tasks ready)',
+    svcs.statuses?.cache === 'ready' && svcs.statuses?.tasks === 'ready'
+  );
+  check(
+    'registry healthAll() aggregates health()',
+    svcs.health?.tasks?.ok === true &&
+      svcs.health?.tasks?.checked === true &&
+      svcs.health?.cache?.ok === true &&
+      typeof svcs.health?.tasks?.detail === 'string'
+  );
+}
+
 if (failures > 0) {
   console.error(`SMOKE-FAIL ${failures} check(s) failed`);
   process.exit(1);
