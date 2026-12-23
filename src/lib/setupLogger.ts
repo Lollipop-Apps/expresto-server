@@ -6,7 +6,20 @@ import type { AppLogger } from './logger';
 
 log4js.addLayout('json', function (config) {
   return function (logEvent) {
-    return JSON.stringify(logEvent) + (config?.separator ?? '\n');
+    // Structured single-payload lines (EXPSTO-6): log4js always stores log
+    // arguments as an array. When a line carries exactly one plain object
+    // (the structured logger's canonical form), serialise it as an object so
+    // consumers read stable fields via `data.requestId` etc. instead of
+    // `data[0].requestId`. Multi-argument lines keep the array form.
+    const data = logEvent.data;
+    const isStructuredSingle =
+      Array.isArray(data) &&
+      data.length === 1 &&
+      typeof data[0] === 'object' &&
+      data[0] !== null &&
+      !Array.isArray(data[0]);
+    const event = isStructuredSingle ? { ...logEvent, data: data[0] } : logEvent;
+    return JSON.stringify(event) + (config?.separator ?? '\n');
   };
 });
 

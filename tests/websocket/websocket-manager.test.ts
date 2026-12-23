@@ -219,6 +219,38 @@ describe('WebSocketManager', () => {
     );
   });
 
+  it('logs rejections as structured fields carrying the handshake requestId', async () => {
+    const useSpy = vi.spyOn(IOServer.prototype, 'use');
+    const manager = new WebSocketManager(server, config, logger, eventBus, services);
+
+    const middleware = useSpy.mock.calls.at(-1)?.[0] as (
+      socket: any,
+      next: (err?: Error) => void
+    ) => Promise<void> | void;
+
+    const invalidToken = await new SignJWT({ sub: '123' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .sign(new TextEncoder().encode('wrong-secret'));
+
+    const fakeSocket = {
+      handshake: {
+        auth: { token: invalidToken },
+        headers: { 'x-request-id': 'req-ws-log-1' },
+      },
+      data: {},
+    } as any;
+
+    await Promise.resolve(middleware(fakeSocket, vi.fn()));
+
+    expect(logger.app.warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: 'WebSocket connection rejected: invalid token',
+        module: 'websocket',
+        requestId: 'req-ws-log-1',
+      })
+    );
+  });
+
   it('accepts connection if JWT is valid', async () => {
     const useSpy = vi.spyOn(IOServer.prototype, 'use');
 

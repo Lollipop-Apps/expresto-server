@@ -56,6 +56,20 @@ if (!(await waitReady())) {
   check('GET /api/meta public', res.status === 200 && body.name === 'expresto-example-task-api');
 }
 
+// 1b. request-id correlation header (EXPSTO-6)
+{
+  const echoed = await fetch(`${base}/api/meta`, { headers: { 'x-request-id': 'smoke-req-1' } });
+  check('x-request-id echoes client header', echoed.headers.get('x-request-id') === 'smoke-req-1');
+
+  const generated = await fetch(`${base}/api/meta`);
+  const genId = generated.headers.get('x-request-id') || '';
+  check(
+    'x-request-id generated when absent',
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(genId),
+    genId
+  );
+}
+
 // 2. JWT route rejects anonymous access
 {
   const res = await fetch(`${base}/api/tasks`);

@@ -81,6 +81,7 @@ silently ignored.
 | `log.application`                  | Application log file                                                                |
 | `log.access`                       | Access log file                                                                     |
 | `log.traceRequests`                | Extra request tracing in logger integration                                         |
+| `log.service`                      | Optional logical service name attached as `service` field to every structured log line |
 | `cors.enabled`                     | Defaults to enabled unless explicitly set to `false`                                |
 | `cors.options`                     | Passed to `cors(...)`                                                               |
 | `helmet.enabled`                   | Defaults to enabled unless explicitly set to `false`                                |
@@ -130,6 +131,50 @@ silently ignored.
 | `websocket.rateLimit.maxMessagesPerSocket` | Max inbound messages per socket per window (unset = unlimited)                |
 | `websocket.rateLimit.maxConnectionsPerIp`  | Max concurrent authenticated connections per client IP (unset = unlimited)    |
 | `websocket.rateLimit.action`       | `"disconnect"` (default) or `"drop"` for message-scope violations                   |
+
+## Structured Logging
+
+The application log (`log.application`) is line-oriented JSON (log4js JSON
+layout). Framework request lines carry the operational fields
+`requestId`, `service`, `module` and `duration` (milliseconds, two decimals)
+plus free-form fields. A structured line serialises as:
+
+```json
+{
+  "startTime": "2026-12-23T20:00:00.000Z",
+  "categoryName": "application",
+  "data": {
+    "duration": 1.06,
+    "message": "request completed",
+    "method": "GET",
+    "module": "http",
+    "path": "/api/tasks",
+    "requestId": "0b4c2e3f-…",
+    "status": 200
+  },
+  "level": { "level": 20000, "levelStr": "INFO", "colour": "green" },
+  "context": {},
+  "pid": 4711
+}
+```
+
+Determinism rules:
+
+- `data` of a structured line is a single object whose keys are sorted
+  alphabetically, so identical inputs produce byte-identical output.
+- Legacy multi-argument log calls keep the array form `"data": [ … ]`.
+- The `service` field is only present when `log.service` is configured.
+
+Per HTTP request the framework logs exactly one completion line
+(`"message": "request completed"`) including the request `duration`, and one
+`request_error` line per unhandled error. Both carry the request's
+`requestId` (see [request-lifecycle.md](request-lifecycle.md) for the
+`x-request-id` header contract). The access log (`log.access`) stays a
+human-readable pattern line and now ends with the request's `x-request-id`.
+
+Consumer code can emit the same shape via the exported
+`createStructuredLogger(logger.app, { module: 'billing' })` helper
+(see [public-api.md](public-api.md)).
 
 ## Umgebungs-Overrides
 

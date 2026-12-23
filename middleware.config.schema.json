@@ -47,6 +47,10 @@
         },
         "traceRequests": {
           "type": "boolean"
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1
         }
       }
     },

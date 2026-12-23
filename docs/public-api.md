@@ -72,6 +72,18 @@ Stable JWT helper API:
 - `verifyToken`
 - `SupportedHmacAlg` type
 
+Stable logging and request-context API:
+
+- `createStructuredLogger`
+- `buildStructuredPayload`
+- `LogFields` type
+- `StructuredLogger` type
+- `getRequestId`
+- `resolveRequestId`
+- `REQUEST_ID_HEADER`
+- `MAX_REQUEST_ID_LENGTH`
+- `RequestWithId` type
+
 Stable config and authoring types:
 
 - `AppConfig`
@@ -540,6 +552,49 @@ console.log(payload.sub, payload.role);
 ```
 
 See [Security](./security.md) for runtime auth configuration.
+
+## Logging API
+
+Structured logging with the operational fields `requestId`, `service`,
+`module`, `duration` plus free-form fields (EXPSTO-6). The output contract
+(JSON shape, determinism rules) is defined in
+[configuration.md](configuration.md#structured-logging).
+
+Stable logging exports:
+
+- `createStructuredLogger(logger, defaults?)` — wraps a log4js logger (for
+  example `runtime.logger.app`) so every line is emitted as one
+  `{ message, ...fields }` object with alphabetically sorted keys.
+  `defaults` are merged into every line; per-call fields win. `.child()`
+  derives a logger with additional defaults.
+- `LogFields` / `StructuredLogger` types
+- `buildStructuredPayload(message, fields)` — the deterministic payload
+  builder itself (used for custom appenders/tests)
+- `REQUEST_ID_HEADER` (`"x-request-id"`), `MAX_REQUEST_ID_LENGTH` (200)
+- `resolveRequestId(headerValue)` — sanitise-or-generate logic, same as the
+  framework middleware
+- `getRequestId(req)` — the requestId the framework resolved for a request
+  (`undefined` before middleware order); usable in controllers
+- `RequestWithId` type
+
+Example (controller/plugin):
+
+```ts
+import { createStructuredLogger, getRequestId } from 'expresto-server';
+
+const log = createStructuredLogger(runtime.logger.app, { module: 'billing' });
+
+runtime.app.get('/api/invoices/:id', (req, res) => {
+  log.info('invoice requested', { requestId: getRequestId(req), invoiceId: req.params.id });
+  res.json({ id: req.params.id });
+});
+```
+
+Framework behaviour you get for free: every HTTP request receives a
+requestId (sanitised `x-request-id` header or generated UUID v4), the
+`x-request-id` response header is always set, and one structured
+`request completed` line with `duration` is logged per request. See
+[request-lifecycle.md](request-lifecycle.md).
 
 ## Authoring Types and Runtime Contracts
 

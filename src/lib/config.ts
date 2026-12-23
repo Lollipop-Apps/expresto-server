@@ -170,6 +170,11 @@ export interface AppConfig {
     application: string;
     level: string;
     traceRequests?: boolean;
+    /**
+     * Logical service name attached as the structured `service` field to
+     * every framework log line (EXPSTO-6). Omitted when unset.
+     */
+    service?: string;
   };
   cors?: { enabled?: boolean; options?: Record<string, unknown> };
   helmet?: { enabled?: boolean; options?: Record<string, unknown> };

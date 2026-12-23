@@ -446,6 +446,9 @@ Client Request
 Express Server
      |
      v
+Request Context Middleware (requestId / x-request-id)
+     |
+     v
 Router
      |
      v
@@ -926,6 +929,7 @@ silently ignored.
 | `log.application`                  | Application log file                                                                |
 | `log.access`                       | Access log file                                                                     |
 | `log.traceRequests`                | Extra request tracing in logger integration                                         |
+| `log.service`                      | Optional logical service name attached as `service` field to every structured log line |
 | `cors.enabled`                     | Defaults to enabled unless explicitly set to `false`                                |
 | `cors.options`                     | Passed to `cors(...)`                                                               |
 | `helmet.enabled`                   | Defaults to enabled unless explicitly set to `false`                                |
@@ -975,6 +979,50 @@ silently ignored.
 | `websocket.rateLimit.maxMessagesPerSocket` | Max inbound messages per socket per window (unset = unlimited)                |
 | `websocket.rateLimit.maxConnectionsPerIp`  | Max concurrent authenticated connections per client IP (unset = unlimited)    |
 | `websocket.rateLimit.action`       | `"disconnect"` (default) or `"drop"` for message-scope violations                   |
+
+## Structured Logging
+
+The application log (`log.application`) is line-oriented JSON (log4js JSON
+layout). Framework request lines carry the operational fields
+`requestId`, `service`, `module` and `duration` (milliseconds, two decimals)
+plus free-form fields. A structured line serialises as:
+
+```json
+{
+  "startTime": "2026-12-23T20:00:00.000Z",
+  "categoryName": "application",
+  "data": {
+    "duration": 1.06,
+    "message": "request completed",
+    "method": "GET",
+    "module": "http",
+    "path": "/api/tasks",
+    "requestId": "0b4c2e3f-…",
+    "status": 200
+  },
+  "level": { "level": 20000, "levelStr": "INFO", "colour": "green" },
+  "context": {},
+  "pid": 4711
+}
+```
+
+Determinism rules:
+
+- `data` of a structured line is a single object whose keys are sorted
+  alphabetically, so identical inputs produce byte-identical output.
+- Legacy multi-argument log calls keep the array form `"data": [ … ]`.
+- The `service` field is only present when `log.service` is configured.
+
+Per HTTP request the framework logs exactly one completion line
+(`"message": "request completed"`) including the request `duration`, and one
+`request_error` line per unhandled error. Both carry the request's
+`requestId` (see [request-lifecycle.md](request-lifecycle.md) for the
+`x-request-id` header contract). The access log (`log.access`) stays a
+human-readable pattern line and now ends with the request's `x-request-id`.
+
+Consumer code can emit the same shape via the exported
+`createStructuredLogger(logger.app, { module: 'billing' })` helper
+(see [public-api.md](public-api.md)).
 
 ## Umgebungs-Overrides
 
@@ -1297,6 +1345,9 @@ Client
 HTTP Server (Express)
   │
   ▼
+Request Context Middleware (requestId, x-request-id)
+  │
+  ▼
 Router
   │
   ▼
@@ -1393,9 +1444,23 @@ The request context contains:
 ```
 
 This context object allows controllers to access framework services
-without relying on global state. There is no framework-generated request id:
-if the client sends an `x-request-id` header, the error handler echoes it
-into error payloads; otherwise the field stays empty.
+without relying on global state.
+
+## Request ID
+
+The request-context middleware is the first middleware in the chain and
+resolves exactly one `requestId` per request:
+
+- If the client sends an `x-request-id` header, its value is reused after
+  sanitising (unsafe characters are stripped, the result is capped at 200
+  characters). An empty or fully stripped value falls through to generation.
+- Otherwise the framework generates a UUID v4.
+
+The resolved id is echoed back as the `x-request-id` **response header** on
+every response (success, error, ops endpoints). It is exposed to controllers
+and custom middleware via `getRequestId(req)`, appears in the error payload
+(`requestId`), and is attached to every structured log line of the same
+request — the identifier is therefore stable across the whole request chain.
 
 ---
 
@@ -1556,35 +1621,62 @@ Example:
 
 # Step 9 — Logging
 
-During the lifecycle, structured logs may be generated.
-
-Typical log fields:
+Every request produces deterministic structured log lines in the application
+log (JSON). The framework's request-context middleware logs exactly one
+completion line when the response finishes (see Step 10), and the global
+error handler logs one `request_error` line per unhandled error. Both carry
+the operational fields:
 
 ```
 requestId
+module ("http")
 method
 path
-duration
 status
+duration (milliseconds, two decimals)
+service (only when log.service is set)
 ```
 
-Example log entry:
+Completion log entry (keys sorted, full serialisation):
 
 ```
 {
-  "requestId": "req-123",
-  "method": "GET",
-  "path": "/users/42",
-  "status": 200,
-  "duration": 12
+  "startTime": "2026-12-23T20:00:00.000Z",
+  "categoryName": "application",
+  "data": {
+    "duration": 12.4,
+    "message": "request completed",
+    "method": "GET",
+    "module": "http",
+    "path": "/api/users/42",
+    "requestId": "req-123",
+    "status": 200
+  },
+  "level": { "level": 20000, "levelStr": "INFO", "colour": "green" },
+  "context": {},
+  "pid": 4711
 }
 ```
+
+The access log line ends with the request's `x-request-id`:
+
+```
+::ffff:127.0.0.1 "GET /api/users/42" 200 12 ms req-123
+```
+
+The same `requestId` appears in the `expresto-server.http.request_error`
+event payload and in the error response body. See
+[configuration.md](configuration.md#structured-logging) for the full field
+contract and `createStructuredLogger` for consumer-side structured logging.
 
 ---
 
 # Step 10 — Response Sent
 
 The HTTP response is returned to the client.
+
+When the response has fully finished, the request-context middleware emits
+the structured `request completed` line including the measured `duration`.
 
 The request lifecycle ends at this point.
 
@@ -2601,6 +2693,11 @@ The same object is also available as `socket.data.context`.
 
 The verified JWT payload is stored in `socket.data.auth`.
 
+Framework WebSocket log lines are structured (JSON application log) and
+carry `module: "websocket"` plus the same `requestId` as
+`socket.context.requestId`, so HTTP handshake correlation and log
+correlation use one identifier.
+
 ---
 
 ## EventBus Integration
@@ -2850,6 +2947,13 @@ by default: redacted output, no instance serialization, fail-closed auth.
 | `/__logs/:type`     | `GET`     | log tail (`application` or `access`, `?lines=N`)   |
 | `/__loglevel`       | `GET/PUT` | read/modify framework log levels at runtime        |
 | `/__metrics`        | `GET`     | Prometheus metrics (outside `contextRoot`, see [metrics](./metrics.md)) |
+
+`/__logs` tails the raw files: `application` lines are structured JSON with
+the operational fields `requestId`, `module`, `duration` and optionally
+`service` (see
+[configuration.md](configuration.md#structured-logging)); `access` lines are
+plain text ending with the request's `x-request-id`. Correlate a failing
+client by grepping the returned `x-request-id` response header.
 
 ## Auth Policy (fail-closed)
 
@@ -3301,6 +3405,18 @@ Stable JWT helper API:
 - `signToken`
 - `verifyToken`
 - `SupportedHmacAlg` type
+
+Stable logging and request-context API:
+
+- `createStructuredLogger`
+- `buildStructuredPayload`
+- `LogFields` type
+- `StructuredLogger` type
+- `getRequestId`
+- `resolveRequestId`
+- `REQUEST_ID_HEADER`
+- `MAX_REQUEST_ID_LENGTH`
+- `RequestWithId` type
 
 Stable config and authoring types:
 
@@ -3770,6 +3886,49 @@ console.log(payload.sub, payload.role);
 ```
 
 See [Security](./security.md) for runtime auth configuration.
+
+## Logging API
+
+Structured logging with the operational fields `requestId`, `service`,
+`module`, `duration` plus free-form fields (EXPSTO-6). The output contract
+(JSON shape, determinism rules) is defined in
+[configuration.md](configuration.md#structured-logging).
+
+Stable logging exports:
+
+- `createStructuredLogger(logger, defaults?)` — wraps a log4js logger (for
+  example `runtime.logger.app`) so every line is emitted as one
+  `{ message, ...fields }` object with alphabetically sorted keys.
+  `defaults` are merged into every line; per-call fields win. `.child()`
+  derives a logger with additional defaults.
+- `LogFields` / `StructuredLogger` types
+- `buildStructuredPayload(message, fields)` — the deterministic payload
+  builder itself (used for custom appenders/tests)
+- `REQUEST_ID_HEADER` (`"x-request-id"`), `MAX_REQUEST_ID_LENGTH` (200)
+- `resolveRequestId(headerValue)` — sanitise-or-generate logic, same as the
+  framework middleware
+- `getRequestId(req)` — the requestId the framework resolved for a request
+  (`undefined` before middleware order); usable in controllers
+- `RequestWithId` type
+
+Example (controller/plugin):
+
+```ts
+import { createStructuredLogger, getRequestId } from 'expresto-server';
+
+const log = createStructuredLogger(runtime.logger.app, { module: 'billing' });
+
+runtime.app.get('/api/invoices/:id', (req, res) => {
+  log.info('invoice requested', { requestId: getRequestId(req), invoiceId: req.params.id });
+  res.json({ id: req.params.id });
+});
+```
+
+Framework behaviour you get for free: every HTTP request receives a
+requestId (sanitised `x-request-id` header or generated UUID v4), the
+`x-request-id` response header is always set, and one structured
+`request completed` line with `duration` is logged per request. See
+[request-lifecycle.md](request-lifecycle.md).
 
 ## Authoring Types and Runtime Contracts
 
@@ -4492,6 +4651,7 @@ Payload:
   method: string
   code: string
   message: string
+  requestId: string
 }
 ```
 
