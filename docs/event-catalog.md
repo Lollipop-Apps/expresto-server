@@ -633,6 +633,7 @@ Payload:
   method: string
   code: string
   message: string
+  requestId: string
 }
 ```
 

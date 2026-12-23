@@ -96,6 +96,9 @@ Client Request
 Express Server
      |
      v
+Request Context Middleware (requestId / x-request-id)
+     |
+     v
 Router
      |
      v

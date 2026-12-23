@@ -135,6 +135,11 @@ The same object is also available as `socket.data.context`.
 
 The verified JWT payload is stored in `socket.data.auth`.
 
+Framework WebSocket log lines are structured (JSON application log) and
+carry `module: "websocket"` plus the same `requestId` as
+`socket.context.requestId`, so HTTP handshake correlation and log
+correlation use one identifier.
+
 ---
 
 ## EventBus Integration

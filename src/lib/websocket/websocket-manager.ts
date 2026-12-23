@@ -2,6 +2,7 @@ import { Server as HttpServer } from 'node:http';
 import { Server as IOServer, type Socket } from 'socket.io';
 import type { AppConfig, WebsocketConfig, WebsocketRateLimitConfig } from '../config';
 import type { AppLogger } from '../logger';
+import { createStructuredLogger, type StructuredLogger } from '../logger';
 import { createEventPayload, EventBus } from '../events';
 import { resolveHmacAlg, verifyToken, type SupportedHmacAlg } from '../security/jwt';
 import { assertJwtAuthConfigured } from '../security/runtime-config';
@@ -49,6 +50,12 @@ export class WebSocketManager {
   private readonly config: AppConfig;
   private readonly wsConfig: WebsocketConfig;
   private readonly logger: AppLogger;
+  /**
+   * Structured view of the application logger (EXPSTO-6): every WS log line
+   * carries `module: 'websocket'` and, once known, the same requestId as
+   * `socket.context.requestId`.
+   */
+  private readonly wsLog: StructuredLogger;
   private readonly eventBus: EventBus;
 
   private readonly jwtEnabled: boolean;
@@ -71,6 +78,10 @@ export class WebSocketManager {
     this.logger = logger;
     this.eventBus = eventBus;
     this.wsConfig = config.websocket ?? {};
+    this.wsLog = createStructuredLogger(logger.app, {
+      module: 'websocket',
+      ...(config.log.service ? { service: config.log.service } : {}),
+    });
 
     assertJwtAuthConfigured(config, 'WebSocket authentication');
 
@@ -136,7 +147,7 @@ export class WebSocketManager {
       const requestId = this.extractRequestIdFromHandshake(socket);
 
       if (!this.jwtEnabled) {
-        this.logger.app.error('WebSocket connection rejected: JWT auth is disabled');
+        this.wsLog.error('WebSocket connection rejected: JWT auth is disabled', { requestId });
         this.eventBus.emit(
           'expresto-server.websocket.error',
           createEventPayload('websocket-manager', {
@@ -149,7 +160,7 @@ export class WebSocketManager {
       }
 
       if (!token) {
-        this.logger.app.warn('WebSocket connection rejected: missing token');
+        this.wsLog.warn('WebSocket connection rejected: missing token', { requestId });
         this.eventBus.emit(
           'expresto-server.websocket.error',
           createEventPayload('websocket-manager', {
@@ -181,7 +192,11 @@ export class WebSocketManager {
           const ip = resolveClientIp(socket);
           const decision = this.ipTracker.tryAdmit(ip, socket.id, this.rateLimit.maxConnectionsPerIp);
           if (!decision.allowed) {
-            this.logger.app.warn(`WebSocket connection rejected by rate limit: ${socket.id} from ${ip}`);
+            this.wsLog.warn(`WebSocket connection rejected by rate limit: ${socket.id} from ${ip}`, {
+              requestId,
+              socketId: socket.id,
+              ip,
+            });
             this.eventBus.emit(
               'expresto-server.websocket.ratelimited',
               createEventPayload('websocket-manager', {
@@ -202,7 +217,7 @@ export class WebSocketManager {
 
         return next();
       } catch (err) {
-        this.logger.app.warn('WebSocket connection rejected: invalid token');
+        this.wsLog.warn('WebSocket connection rejected: invalid token', { requestId });
         this.eventBus.emit(
           'expresto-server.websocket.error',
           createEventPayload('websocket-manager', {
@@ -218,11 +233,13 @@ export class WebSocketManager {
 
     // Basic connection lifecycle logging + EventBus integration
     this.io.on('connection', socket => {
-      this.logger.app.info(`WebSocket client connected: ${socket.id}`);
-
       // Keep payloads small and stable for consumers.
       const s = this.socketState(socket);
       const socketContext = s.data?.context ?? s.context;
+      this.wsLog.info(`WebSocket client connected: ${socket.id}`, {
+        requestId: socketContext?.requestId,
+        socketId: socket.id,
+      });
       this.eventBus.emit(
         'expresto-server.websocket.connected',
         createEventPayload('websocket-manager', {
@@ -262,7 +279,11 @@ export class WebSocketManager {
       });
 
       socket.on('disconnect', reason => {
-        this.logger.app.info(`WebSocket client disconnected: ${socket.id} (${reason})`);
+        this.wsLog.info(`WebSocket client disconnected: ${socket.id} (${reason})`, {
+          requestId: socketContext?.requestId,
+          socketId: socket.id,
+          reason,
+        });
         const rl = s.data?.rl;
         if (rl?.ip) {
           this.ipTracker.release(rl.ip, socket.id);
@@ -301,8 +322,14 @@ export class WebSocketManager {
     }
     if (decision.firstBreach) {
       const socketContext = this.socketState(socket).data?.context;
-      this.logger.app.warn(
-        `WebSocket rate limit exceeded for socket ${socket.id} (event: ${eventName}, action: ${this.rateLimit.action})`
+      this.wsLog.warn(
+        `WebSocket rate limit exceeded for socket ${socket.id} (event: ${eventName}, action: ${this.rateLimit.action})`,
+        {
+          requestId: socketContext?.requestId,
+          socketId: socket.id,
+          event: eventName,
+          action: this.rateLimit.action,
+        }
       );
       this.eventBus.emit(
         'expresto-server.websocket.ratelimited',

@@ -26,6 +26,9 @@ Client
 HTTP Server (Express)
   │
   ▼
+Request Context Middleware (requestId, x-request-id)
+  │
+  ▼
 Router
   │
   ▼
@@ -122,9 +125,23 @@ The request context contains:
 ```
 
 This context object allows controllers to access framework services
-without relying on global state. There is no framework-generated request id:
-if the client sends an `x-request-id` header, the error handler echoes it
-into error payloads; otherwise the field stays empty.
+without relying on global state.
+
+## Request ID
+
+The request-context middleware is the first middleware in the chain and
+resolves exactly one `requestId` per request:
+
+- If the client sends an `x-request-id` header, its value is reused after
+  sanitising (unsafe characters are stripped, the result is capped at 200
+  characters). An empty or fully stripped value falls through to generation.
+- Otherwise the framework generates a UUID v4.
+
+The resolved id is echoed back as the `x-request-id` **response header** on
+every response (success, error, ops endpoints). It is exposed to controllers
+and custom middleware via `getRequestId(req)`, appears in the error payload
+(`requestId`), and is attached to every structured log line of the same
+request — the identifier is therefore stable across the whole request chain.
 
 ---
 
@@ -285,35 +302,62 @@ Example:
 
 # Step 9 — Logging
 
-During the lifecycle, structured logs may be generated.
-
-Typical log fields:
+Every request produces deterministic structured log lines in the application
+log (JSON). The framework's request-context middleware logs exactly one
+completion line when the response finishes (see Step 10), and the global
+error handler logs one `request_error` line per unhandled error. Both carry
+the operational fields:
 
 ```
 requestId
+module ("http")
 method
 path
-duration
 status
+duration (milliseconds, two decimals)
+service (only when log.service is set)
 ```
 
-Example log entry:
+Completion log entry (keys sorted, full serialisation):
 
 ```
 {
-  "requestId": "req-123",
-  "method": "GET",
-  "path": "/users/42",
-  "status": 200,
-  "duration": 12
+  "startTime": "2026-12-23T20:00:00.000Z",
+  "categoryName": "application",
+  "data": {
+    "duration": 12.4,
+    "message": "request completed",
+    "method": "GET",
+    "module": "http",
+    "path": "/api/users/42",
+    "requestId": "req-123",
+    "status": 200
+  },
+  "level": { "level": 20000, "levelStr": "INFO", "colour": "green" },
+  "context": {},
+  "pid": 4711
 }
 ```
+
+The access log line ends with the request's `x-request-id`:
+
+```
+::ffff:127.0.0.1 "GET /api/users/42" 200 12 ms req-123
+```
+
+The same `requestId` appears in the `expresto-server.http.request_error`
+event payload and in the error response body. See
+[configuration.md](configuration.md#structured-logging) for the full field
+contract and `createStructuredLogger` for consumer-side structured logging.
 
 ---
 
 # Step 10 — Response Sent
 
 The HTTP response is returned to the client.
+
+When the response has fully finished, the request-context middleware emits
+the structured `request completed` line including the measured `duration`.
 
 The request lifecycle ends at this point.
 

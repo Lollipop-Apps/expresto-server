@@ -23,6 +23,13 @@ by default: redacted output, no instance serialization, fail-closed auth.
 | `/__loglevel`       | `GET/PUT` | read/modify framework log levels at runtime        |
 | `/__metrics`        | `GET`     | Prometheus metrics (outside `contextRoot`, see [metrics](./metrics.md)) |
 
+`/__logs` tails the raw files: `application` lines are structured JSON with
+the operational fields `requestId`, `module`, `duration` and optionally
+`service` (see
+[configuration.md](configuration.md#structured-logging)); `access` lines are
+plain text ending with the request's `x-request-id`. Correlate a failing
+client by grepping the returned `x-request-id` response header.
+
 ## Auth Policy (fail-closed)
 
 All ops endpoints except `/__metrics` share one policy configured via:

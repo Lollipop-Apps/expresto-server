@@ -526,7 +526,7 @@ Tasks:
   Implemented with Package 6 (ADR-013): `GET`/`PUT` under the ops auth
   policy, runtime-only, documented in `docs/operations.md`.
 
-- [ ] Add structured logging fields
+- [x] Add structured logging fields
 
 ```
 requestId
@@ -534,6 +534,14 @@ service
 module
 duration
 ```
+
+  Implemented with EXPSTO-6: structured log4js payloads with sorted keys in
+  the JSON application log, per-request `requestId` (sanitised
+  `x-request-id` header or generated UUID, echoed as response header),
+  `log.service` config, per-request completion line with `duration`, and
+  requestId propagation into WebSocket log lines. Documented in
+  `docs/configuration.md` (Structured Logging) and
+  `docs/request-lifecycle.md`.
 
 ---
 

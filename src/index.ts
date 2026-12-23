@@ -31,6 +31,12 @@ import {
   validateRuntimeSecurityConfig,
 } from './lib/security/runtime-config';
 import type { AppLogger } from './lib/logger';
+import { createStructuredLogger } from './lib/logger';
+import {
+  requestContextMiddleware,
+  resolveRequestId,
+  type RequestWithId,
+} from './lib/request-context';
 import { PluginRuntime } from './lib/plugins/runtime';
 import { WebSocketManager } from './lib/websocket/websocket-manager';
 import { opsController } from './core/ops/ops-controller';
@@ -58,6 +64,15 @@ export type {
 export { HookManager, hookManager, LifecycleHook } from './lib/hooks';
 export type { HookContext } from './lib/hooks';
 export type { AppLogger } from './lib/logger';
+export { createStructuredLogger, buildStructuredPayload } from './lib/logger';
+export type { LogFields, StructuredLogger } from './lib/logger';
+export {
+  getRequestId,
+  resolveRequestId,
+  REQUEST_ID_HEADER,
+  MAX_REQUEST_ID_LENGTH,
+} from './lib/request-context';
+export type { RequestWithId } from './lib/request-context';
 export type {
   ControllerDefinition,
   ControllerHandler,
@@ -240,6 +255,17 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
   app.locals.services = services;
   app.locals.cluster = clusterInfo;
   app.locals.logger = logger;
+
+  // Structured request context (EXPSTO-6): mounted first so every request,
+  // middleware, controller and the deferred error handler sees the same
+  // requestId, the x-request-id response header is always set, and each
+  // request produces one structured completion line with its duration.
+  const httpLog = createStructuredLogger(logger.app, {
+    module: 'http',
+    ...(config.log.service ? { service: config.log.service } : {}),
+  });
+  app.use(requestContextMiddleware({ logger: httpLog }));
+
   let runtimeServer: HttpServer | undefined;
   let wsManager: WebSocketManager | undefined;
 
@@ -321,11 +347,12 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
     // Custom middleware hook
     await hookManager.emit(LifecycleHook.CUSTOM_MIDDLEWARE, ctx);
 
-    // Access log middleware
+    // Access log middleware (the x-request-id response header is always set
+    // by the request-context middleware, so the token is present on lines)
     app.use(
       log4js.connectLogger(logger.access, {
         level: 'auto',
-        format: ':remote-addr ":method :url" :status :response-time ms',
+        format: ':remote-addr ":method :url" :status :response-time ms :res[x-request-id]',
       })
     );
 
@@ -379,16 +406,27 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
     const status = getErrorStatus(err);
     const code = getErrorCode(err);
     const message = getErrorMessage(err);
+    // The request-context middleware always runs first; the raw-header
+    // fallback keeps the legacy echo behavior for hand-rolled pipelines.
+    const requestId =
+      (req as RequestWithId).requestId ?? resolveRequestId(req.headers['x-request-id']);
 
     const payload = {
       error: {
         message,
         code,
       },
-      requestId: req.headers['x-request-id'],
+      requestId,
     } as const;
 
-    logger.app.error('request_error', { status, url: req.originalUrl, method: req.method, err });
+    httpLog.error('request_error', {
+      requestId,
+      status,
+      code,
+      method: req.method,
+      path: req.originalUrl,
+      error: err instanceof Error ? err.message : String(err),
+    });
     // Namespaced framework event for consumers (metrics/audit/etc.)
     eventBus.emit(
       'expresto-server.http.request_error',
@@ -398,6 +436,7 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
         method: req.method,
         code,
         message,
+        requestId,
       })
     );
 
