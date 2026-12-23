@@ -210,6 +210,10 @@
             "basic",
             "jwt"
           ]
+        },
+        "healthContributorTimeoutMs": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },

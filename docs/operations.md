@@ -83,7 +83,10 @@ The health probe distinguishes the two orchestrator questions:
   - `source: "service"` — lifecycle services from `healthAll()`
     (with `status` and `checked`),
   - `source: "contributor"` — explicit probes from
-    `addHealthContributor(name, fn)` (`{ ok, detail? }` or boolean).
+    `addHealthContributor(name, fn, { timeoutMs? })` (`{ ok, detail? }` or
+    boolean). A contributor that exceeds its timeout (per-contributor or
+    `ops.healthContributorTimeoutMs`) is rated failed with the timeout as
+    detail, so one hanging probe cannot block the answer (ADR-017).
 
 ## `GET /__services`
 

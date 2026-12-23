@@ -109,7 +109,7 @@ Every lifecycle service carries a `ServiceStatus`:
 | ---------- | -------------------------------------------------------------- |
 | `starting` | registered, not yet confirmed ready (initial status)             |
 | `ready`    | the application marked the service usable via `setStatus()`      |
-| `failed`   | initialization/shutdown errored, or the app marked failure       |
+| `failed`   | shutdown errored, or the app marked failure via `setStatus()`      |
 | `stopped`  | `shutdownAll()` finished the service successfully                |
 
 The application signals readiness with `setStatus(name, 'ready')`; the
@@ -147,13 +147,17 @@ secrets.
 Components that are not lifecycle services (or that you simply do not want
 to `register()`) can still contribute to the `/__health` dependency report.
 A contributor is a named function returning `{ ok, detail? }` or a boolean,
-sync or async:
+sync or async, with an optional per-contributor timeout:
 
 ```ts
-runtime.services.addHealthContributor('search-index', () => ({
-  ok: index.isHealthy(),
-  detail: `${index.docCount} docs`,
-}));
+runtime.services.addHealthContributor(
+  'search-index',
+  () => ({
+    ok: index.isHealthy(),
+    detail: `${index.docCount} docs`,
+  }),
+  { timeoutMs: 500 }
+);
 ```
 
 Rules:
@@ -161,6 +165,11 @@ Rules:
 - Names are unique; adding an existing name replaces the contributor.
 - A throwing/rejecting contributor counts as `ok: false` with the error
   message as detail.
+- `timeoutMs` bounds how long the contributor may take; without it the
+  global `ops.healthContributorTimeoutMs` applies (unset by default, i.e.
+  no timeout). A contributor that does not settle in time is rated
+  `ok: false` with the timeout as detail, and `/__health` keeps answering
+  instead of hanging on it (ADR-017).
 - `healthContributions()` runs all of them and returns
   `Record<name, { ok, detail? }>` in registration order.
 - `shutdownAll()` clears contributors together with the registry.
