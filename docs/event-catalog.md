@@ -444,6 +444,39 @@ All payloads follow:
 # Service Registry Events
 
 ### expresto-server.services.registered
+
+Payload carries `name` and the declared `dependsOn` list:
+
+```
+{
+  ts: string
+  source?: string
+  context?: object
+  name: string
+  dependsOn: string[]
+}
+```
+
+### expresto-server.services.status.changed
+
+Emitted on every actual lifecycle status change of a registered service.
+`from`/`to` are one of `starting`, `ready`, `failed`, `stopped`. During
+`shutdownAll()` services transition to `stopped` (success) or `failed`
+(shutdown threw) before the registry is cleared.
+
+Payload:
+
+```
+{
+  ts: string
+  source?: string
+  context?: object
+  name: string
+  from: string
+  to: string
+}
+```
+
 ### expresto-server.services.set
 ### expresto-server.services.removed
 ### expresto-server.services.shutdown.started

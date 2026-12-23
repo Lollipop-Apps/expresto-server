@@ -39,23 +39,26 @@ regardless of whether the CLI or the embedding application started it.
    Plugin failures roll back already-loaded plugins and abort startup.
 6. Emit `LifecycleHook.INITIALIZE`.
 7. Emit `LifecycleHook.STARTUP`.
-8. Start the scheduler (when `scheduler.enabled !== true` this emits
+8. Resolve the service dependency graph (`services.resolveStartupOrder()`)
+   and log the startup order. Unknown `dependsOn` targets or cycles abort
+   startup here (fail-closed, see docs/service-registry.md).
+9. Start the scheduler (when `scheduler.enabled !== true` this emits
    `expresto-server.scheduler.disabled` and is a no-op).
-9. Emit `LifecycleHook.PRE_INIT`.
-10. Mount built-in middleware:
+10. Emit `LifecycleHook.PRE_INIT`.
+11. Mount built-in middleware:
     - Prometheus middleware and `/__metrics` when `metrics.enabled !== false`
     - `express.json()`
     - `cors(...)` when `cors.enabled !== false`
     - `helmet(...)` when `helmet.enabled !== false`
     - `express-rate-limit` when `rateLimit.enabled === true`
     - OpenTelemetry middleware
-11. Emit `LifecycleHook.CUSTOM_MIDDLEWARE`.
-12. Mount access logging.
-13. Load controllers (file-based first, then plugin-registered) and register
+12. Emit `LifecycleHook.CUSTOM_MIDDLEWARE`.
+13. Mount access logging.
+14. Load controllers (file-based first, then plugin-registered) and register
     route metadata.
-14. Mount ops endpoints when `ops.enabled !== false`.
-15. Emit `LifecycleHook.POST_INIT`.
-16. Return the assembled runtime object.
+15. Mount ops endpoints when `ops.enabled !== false`.
+16. Emit `LifecycleHook.POST_INIT`.
+17. Return the assembled runtime object.
 
 If any step inside the bootstrap throws, the runtime shuts down services,
 rolls back plugin registrations, and rethrows — `createServer()` never
@@ -109,10 +112,12 @@ Clustered CLI shutdown adds a primary-driven outer layer:
   loaded so far (services, hooks, event subscriptions, controller
   registrations).
 - Failing scheduler bootstrap aborts `createServer()`.
+- An unresolvable service dependency graph (unknown `dependsOn` target or
+  cycle) aborts `createServer()` right after the `STARTUP` hook.
 - Failing `CUSTOM_MIDDLEWARE` hooks are logged and bootstrap continues.
 - `cluster.enabled` with `scheduler.mode: "standalone"` aborts before worker
   startup.
 - `cluster.enabled` with `websocket.enabled: true` aborts before worker
   startup.
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-23_

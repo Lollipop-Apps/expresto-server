@@ -1,6 +1,6 @@
 ---
 title: Service registry
-description: Registering app services on the runtime, lookup from controllers/plugins, and shutdown() lifecycle. Read when adding stateful resources (connections, stores, caches).
+description: Registering app services on the runtime, lookup from controllers/plugins, dependency ordering, status tracking, health checks, and shutdown() lifecycle. Read when adding stateful resources (connections, stores, caches).
 group: Features
 order: 10
 full: true
@@ -43,7 +43,7 @@ hookManager.on(LifecycleHook.POST_INIT, async ctx => {
 
 The stable ServiceRegistry methods in v1 are:
 
-- `register(name, instance)`
+- `register(name, instance, options?)`
 - `set(name, instance)`
 - `get(name)`
 - `has(name)`
@@ -53,6 +53,87 @@ The stable ServiceRegistry methods in v1 are:
 - `getAll()`
 - `shutdownAll()`
 
+Lifecycle additions (additive, see ADR-012):
+
+- `getStatus(name)` — current `ServiceStatus` or `undefined`
+- `setStatus(name, status)` — assign a status (emits an event on change)
+- `listStatuses()` — `{ name, status, dependsOn }[]` in registration order
+- `resolveStartupOrder()` — dependency-resolved startup order (fail-closed)
+- `healthAll()` — aggregated health report for all lifecycle services
+
+Exported types: `ServiceStatus`, `ServiceRegisterOptions`,
+`ServiceHealthResult`, `ServiceHealthReport`, `ServiceStatusInfo`.
+
+## Lifecycle
+
+Entries added via `register()` are lifecycle services with three extra
+capabilities. Entries added via `set()` stay plain values without any
+lifecycle tracking.
+
+### Dependencies (`dependsOn`)
+
+`register()` accepts an optional third argument:
+
+```ts
+ctx.services.register('db', dbClient, { dependsOn: ['config'] });
+```
+
+`createServer()` resolves the dependency graph right after the `STARTUP`
+hook via `resolveStartupOrder()`. The returned order lists every dependency
+before its dependents; independent services keep registration order. The
+resolution fails closed — `createServer()` aborts when
+
+- a `dependsOn` entry names an unknown or non-lifecycle service
+  (`Service 'redis' depends on unknown service 'config'.`), or
+- the graph contains a cycle (`Service dependency cycle detected:
+  a -> b -> a.`).
+
+Services registered after `createServer()` returned (for example directly on
+`runtime.services` in the app bootstrap) are not covered by that automatic
+pass; call `runtime.services.resolveStartupOrder()` yourself to validate
+them, as the task-api example does.
+
+### Status tracking
+
+Every lifecycle service carries a `ServiceStatus`:
+
+| Status     | Meaning                                                        |
+| ---------- | -------------------------------------------------------------- |
+| `starting` | registered, not yet confirmed ready (initial status)             |
+| `ready`    | the application marked the service usable via `setStatus()`      |
+| `failed`   | initialization/shutdown errored, or the app marked failure       |
+| `stopped`  | `shutdownAll()` finished the service successfully                |
+
+The application signals readiness with `setStatus(name, 'ready')`; the
+registry itself never infers readiness. Every actual status change emits
+`expresto-server.services.status.changed` (see the event catalog).
+`getStatus(name)` and `listStatuses()` expose the current state; plain
+`set()` entries report `undefined` and cannot be assigned a status.
+
+### Health checks (`health()`)
+
+A service may expose an optional `health()` method:
+
+```ts
+class CacheService {
+  health(): ServiceHealthResult {
+    return { ok: this.entries.size < this.capacity, detail: `${this.entries.size} entries` };
+  }
+}
+```
+
+`healthAll()` runs every available `health()` and returns a
+`Record<name, ServiceHealthReport>` in registration order:
+
+- `checked: true` — the service exposed `health()` and it was executed; a
+  throwing `health()` counts as `ok: false` with the error message as detail.
+- `checked: false` — no `health()` method; the service is reported `ok` as
+  long as its tracked status is not `failed`.
+- `health()` may return `{ ok, detail? }` or a plain boolean.
+
+`detail` strings are authored by service owners and must never contain
+secrets.
+
 ## Shutdown Behavior
 
 `shutdownAll()` calls one of these methods on each registered service if
@@ -61,10 +142,16 @@ available:
 - `shutdown()`
 - `close()`
 
+Lifecycle services are shut down in reverse startup order, so dependents
+stop before the services they depend on; plain `set()` entries follow in
+reverse insertion order. After a successful call the service status becomes
+`stopped`, after a throwing call `failed` (shutdown stays best-effort and
+continues with the remaining services).
+
 If neither method exists, behavior depends on how the entry was added:
 
 - Entries added via `register()` are treated as lifecycle services: the
-  registry logs a warning and continues.
+  registry logs a warning, marks the service `stopped`, and continues.
 - Entries added via `set()` are treated as plain values (for example the
   framework's internal `routes` snapshot): `shutdownAll()` skips them
   silently. If such a value exposes `shutdown()`/`close()`, it is still called.
@@ -77,6 +164,8 @@ applications usually do not need to call it from their own shutdown hooks.
 - Register services under stable, descriptive names
 - Prefer `has()` before `get()` when a service is optional
 - Give long-lived services a `shutdown()` or `close()` method
+- Declare `dependsOn` for real startup orderings; keep `health()` cheap and secret-free
+- Mark services `ready` only after initialization actually succeeded
 - Avoid storing request-scoped values in the registry
 
-_Last updated: 2026-03-15_
+_Last updated: 2026-12-23_

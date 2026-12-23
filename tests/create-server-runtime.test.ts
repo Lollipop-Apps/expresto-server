@@ -463,4 +463,39 @@ describe('createServer runtime behavior', () => {
     expect(onSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
     expect(onSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
   });
+
+  it('aborts createServer() on a cyclic service dependency graph (fail-closed)', async () => {
+    captureProcessHandlers();
+    const restoreHooks = isolateHookManager();
+
+    try {
+      hookManager.on(LifecycleHook.STARTUP, ctx => {
+        ctx.services.register('a', { shutdown: async () => {} }, { dependsOn: ['b'] });
+        ctx.services.register('b', { shutdown: async () => {} }, { dependsOn: ['a'] });
+      });
+
+      await expect(createServer(createConfig())).rejects.toThrow(
+        /Service dependency cycle detected: a -> b -> a\./
+      );
+    } finally {
+      restoreHooks();
+    }
+  });
+
+  it('aborts createServer() when a service depends on an unknown service (fail-closed)', async () => {
+    captureProcessHandlers();
+    const restoreHooks = isolateHookManager();
+
+    try {
+      hookManager.on(LifecycleHook.STARTUP, ctx => {
+        ctx.services.register('redis', { shutdown: async () => {} }, { dependsOn: ['config'] });
+      });
+
+      await expect(createServer(createConfig())).rejects.toThrow(
+        "Service 'redis' depends on unknown service 'config'."
+      );
+    } finally {
+      restoreHooks();
+    }
+  });
 });

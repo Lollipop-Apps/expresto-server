@@ -28,7 +28,7 @@
 
 ### Features
 
-- [Service registry](docs/service-registry.md): Registering app services on the runtime, lookup from controllers/plugins, and shutdown() lifecycle. Read when adding stateful resources (connections, stores, caches).
+- [Service registry](docs/service-registry.md): Registering app services on the runtime, lookup from controllers/plugins, dependency ordering, status tracking, health checks, and shutdown() lifecycle. Read when adding stateful resources (connections, stores, caches).
 - [Event system](docs/event-system.md): EventBus API - publish, subscribe, createEventPayload, plugin subscriptions. Read for any cross-module communication.
 - [Scheduler](docs/scheduler.md): Cron jobs via config - job modules, options, run modes, export = rule for CommonJS jobs. Read when adding scheduled work.
 - [WebSocket](docs/websocket.md): Socket.IO setup - handshake auth (JWT), getSocketServer(), relaying EventBus events to sockets. Read before touching realtime features.
