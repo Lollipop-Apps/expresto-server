@@ -50,6 +50,20 @@ export interface ServiceStatusInfo {
   dependsOn: string[];
 }
 
+/**
+ * A named health probe contributed to the ops health surface.
+ *
+ * Contributors let any component (not only lifecycle services registered via
+ * `register()`) report health for `/__health`: databases, queues, external
+ * APIs, feature gates. The function may return `{ ok, detail? }` or a plain
+ * boolean, synchronously or as a promise. A throwing contributor counts as
+ * failed. `detail` is owner-authored and must never contain secrets.
+ */
+export type HealthContributor = () =>
+  | ServiceHealthResult
+  | boolean
+  | Promise<ServiceHealthResult | boolean>;
+
 function normalizeDependsOn(name: string, dependsOn: string[] | undefined): string[] {
   if (dependsOn === undefined) {
     return [];
@@ -100,6 +114,7 @@ export class ServiceRegistry {
   private readonly lifecycleNames = new Set<string>();
   private readonly statuses = new Map<string, ServiceStatus>();
   private readonly dependencies = new Map<string, string[]>();
+  private readonly healthContributors = new Map<string, HealthContributor>();
   private readonly eventBus?: EventBusLike;
 
   constructor(eventBus?: EventBusLike) {
@@ -381,6 +396,60 @@ export class ServiceRegistry {
   }
 
   /**
+   * Registers (or replaces) a named {@link HealthContributor}. Contributors
+   * appear next to lifecycle health in the ops `/__health` dependency report.
+   * Fails closed on empty names or non-function contributors.
+   */
+  addHealthContributor(name: string, contributor: HealthContributor): void {
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new Error('Health contributor name must be a non-empty string.');
+    }
+    if (typeof contributor !== 'function') {
+      throw new Error(`Health contributor '${name}' must be a function.`);
+    }
+    const replaced = this.healthContributors.has(name);
+    this.healthContributors.set(name, contributor);
+    this.emit('expresto-server.services.health_contributor.added', { name, replaced });
+  }
+
+  /**
+   * Removes a health contributor; returns `true` when one was present.
+   */
+  removeHealthContributor(name: string): boolean {
+    const removed = this.healthContributors.delete(name);
+    this.emit('expresto-server.services.health_contributor.removed', { name, removed });
+    return removed;
+  }
+
+  /**
+   * Names of all registered health contributors (insertion order).
+   */
+  listHealthContributors(): string[] {
+    return Array.from(this.healthContributors.keys());
+  }
+
+  /**
+   * Runs every {@link HealthContributor} and returns
+   * `Record<name, ServiceHealthResult>` in registration order. A contributor
+   * that throws (or rejects) counts as failed with the error message as
+   * detail; results are normalized exactly like `health()` results.
+   */
+  async healthContributions(): Promise<Record<string, ServiceHealthResult>> {
+    const reports: Record<string, ServiceHealthResult> = {};
+    for (const [name, contributor] of this.healthContributors) {
+      try {
+        reports[name] = normalizeHealthResult(await contributor());
+      } catch (err) {
+        reports[name] = {
+          ok: false,
+          detail: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }
+    return reports;
+  }
+
+  /**
    * Shutdown iteration order: lifecycle services in reverse startup order
    * (dependents before their dependencies), then plain `set()` entries in
    * reverse insertion order. Falls back to reversed registration order when
@@ -412,7 +481,8 @@ export class ServiceRegistry {
    * but this is not enforced. If neither method is found, a warning is logged.
    */
   async shutdownAll(): Promise<void> {
-    this.emit('expresto-server.services.shutdown.started', { serviceCount: this.services.size });
+    const serviceCount = this.services.size;
+    this.emit('expresto-server.services.shutdown.started', { serviceCount });
 
     for (const name of this.shutdownOrder()) {
       const service = this.services.get(name);
@@ -460,6 +530,7 @@ export class ServiceRegistry {
     this.lifecycleNames.clear();
     this.statuses.clear();
     this.dependencies.clear();
-    this.emit('expresto-server.services.shutdown.completed', { serviceCount: this.services.size });
+    this.healthContributors.clear();
+    this.emit('expresto-server.services.shutdown.completed', { serviceCount });
   }
 }

@@ -74,6 +74,7 @@ export {
 } from './lib/errors';
 export { ServiceRegistry } from './lib/services/service-registry';
 export type {
+  HealthContributor,
   ServiceHealthReport,
   ServiceHealthResult,
   ServiceRegisterOptions,

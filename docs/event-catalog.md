@@ -479,11 +479,45 @@ Payload:
 
 ### expresto-server.services.set
 ### expresto-server.services.removed
+### expresto-server.services.health_contributor.added
+
+Emitted when `addHealthContributor()` registers or replaces a contributor.
+`replaced` is `true` when a contributor with that name already existed.
+
+```
+{
+  ts: string
+  source?: string
+  context?: object
+  name: string
+  replaced: boolean
+}
+```
+
+### expresto-server.services.health_contributor.removed
+
+Emitted on every `removeHealthContributor()` call. `removed` is `false`
+when no contributor with that name existed.
+
+```
+{
+  ts: string
+  source?: string
+  context?: object
+  name: string
+  removed: boolean
+}
+```
+
 ### expresto-server.services.shutdown.started
 ### expresto-server.services.shutdown.success
 ### expresto-server.services.shutdown.skipped
 ### expresto-server.services.shutdown.error
 ### expresto-server.services.shutdown.completed
+
+`shutdown.started` and `shutdown.completed` carry `serviceCount`: the number
+of registry entries present when `shutdownAll()` started (captured before
+the registry is cleared, so it is non-zero whenever services were shut down).
 
 Payload:
 

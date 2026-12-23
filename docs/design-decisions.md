@@ -577,6 +577,67 @@ registry doubles as a plain key-value store (`set()`, e.g. the internal
 
 ---
 
+# ADR-013 — Ops Health Contract: Contributors, Readiness/Liveness, Runtime Log Level
+
+## Context
+
+Package 6 (roadmap) evolves the ops endpoints from basic diagnostics into a
+production-ready observability surface. Until now `/__health` only listed
+service names, there was no way for infrastructure components to report
+health, no registry inventory endpoint, and the `/__loglevel` idea sat
+unused in the roadmap backlog. Ops endpoints are mounted behind one shared
+auth policy (`ops.enabled`/`ops.secure`, fail-closed in production); any new
+endpoint must inherit it. A Giovanni review also caught a real bug:
+`shutdown.completed` reported `serviceCount` after the registry was cleared,
+so the counter was always `0`.
+
+## Decision
+
+1. Health contributor contract: `ServiceRegistry.addHealthContributor(name,
+   contributor)` / `removeHealthContributor` / `listHealthContributors` /
+   `healthContributions()`. A contributor is a named function returning
+   `{ ok, detail? }` or a boolean (sync or async); throwing counts as
+   failed. Contributors join lifecycle `health()` reports in the `/__health`
+   dependency section with `source: "contributor"`. The contract reuses
+   `ServiceHealthResult`; `detail` stays owner-authored and secret-free —
+   the same boundary as ADR-012.
+2. `/__health` distinguishes liveness and readiness: `liveness.alive` is
+   process-level only (dependencies never fail it; a restart would not fix a
+   failing database), `readiness.ready` requires every dependency ok. Any
+   failed dependency turns the result red: `status: "unhealthy"` plus HTTP
+   503, with `readiness.failedDependencies` naming them. All previous
+   response fields are kept (additive change).
+3. `/__services` exposes the registry inventory: lifecycle entries as
+   `{ name, kind: "lifecycle", status, dependsOn, health? }`, plain `set()`
+   entries as `{ name, kind: "plain" }`. Service instances are never
+   serialized — only registry metadata crosses the endpoint, so instance
+   fields (credentials, connection strings) cannot leak.
+4. Runtime log level: the `/__loglevel` idea is implemented, not dropped.
+   `GET /__loglevel` reports both framework categories; `PUT /__loglevel`
+   with `{ "level": "<off|fatal|error|warn|info|debug|trace>" }` changes
+   them at runtime through the log4js level property. The change is
+   runtime-only (config `log.level` applies again after restart). Invalid
+   levels fail with 400, a missing logger bundle fails closed with 503.
+5. `shutdown.started`/`shutdown.completed` carry the entry count captured
+   at `shutdownAll()` start, fixing the always-zero payload.
+
+## Consequences
+
+- One health surface answers "is this instance ready, and which dependency
+  says no" without exposing secrets; orchestrators can gate traffic on the
+  503.
+- Apps must mark readiness explicitly (status) and contribute probes for
+  non-registry dependencies — the framework never guesses health.
+- The mutating `/__loglevel` endpoint widens the ops attack surface by one
+  endpoint; it is covered by the existing ops auth policy and requires
+  `basic`/`jwt` in production, matching `/__config`'s trust level.
+- New ops events (`ops.services_read`, `ops.loglevel_read`,
+  `ops.loglevel_changed`, `ops.loglevel_error`) and two service events
+  (`services.health_contributor.added`/`.removed`) extend the catalog;
+  consumers must treat event payloads as additive.
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:

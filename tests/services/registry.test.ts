@@ -80,7 +80,9 @@ describe('ServiceRegistry', () => {
       expect.objectContaining({
         ts: expect.any(String),
         source: 'service-registry',
-        serviceCount: 0,
+        // 'db' registered + 'cache' set-then-deleted -> one service at
+        // shutdown start; the count is captured BEFORE the registry clears.
+        serviceCount: 1,
       })
     );
   });
