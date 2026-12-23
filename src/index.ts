@@ -74,6 +74,13 @@ export {
 } from './lib/errors';
 export { ServiceRegistry } from './lib/services/service-registry';
 export type {
+  ServiceHealthReport,
+  ServiceHealthResult,
+  ServiceRegisterOptions,
+  ServiceStatus,
+  ServiceStatusInfo,
+} from './lib/services/service-registry';
+export type {
   ExprestoPlugin,
   ExprestoPluginCleanup,
   ExprestoPluginContext,
@@ -275,6 +282,12 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
 
     await hookManager.emit(LifecycleHook.INITIALIZE, ctx);
     await hookManager.emit(LifecycleHook.STARTUP, ctx);
+
+    // Fail-closed service dependency resolution (docs/service-registry.md):
+    // unknown dependsOn targets or cycles abort startup via the catch below.
+    const serviceStartupOrder = services.resolveStartupOrder();
+    logger.app.info('Service startup order resolved', { order: serviceStartupOrder });
+
     await startScheduler(ctx);
 
     updateServiceMetrics(Object.keys(services.getAll()));

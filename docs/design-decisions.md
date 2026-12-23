@@ -523,6 +523,60 @@ attempt, not the attempt itself.
 
 ---
 
+# ADR-012 — Service Registry Lifecycle Contract: dependsOn, Status, health()
+
+## Context
+
+The roadmap's Service Registry package required dependency ordering, status
+tracking, and optional health checks. Until now `register(name, instance)`
+stored values without lifecycle semantics: no declared startup order, no
+observable state, no aggregated health surface. Shutdown iterated insertion
+order, so a dependent service could outlive the service it needs. The
+registry doubles as a plain key-value store (`set()`, e.g. the internal
+`routes` snapshot), and that dual role must not regress.
+
+## Decision
+
+1. Dependencies: `register(name, instance, { dependsOn: [...] })` (optional
+   third argument, fully backward compatible). `resolveStartupOrder()`
+   returns a deterministic topological order (dependencies first,
+   registration order for independent services) and fails closed: unknown
+   or non-lifecycle targets and cycles throw with the concrete cycle path
+   in the message. `createServer()` calls it after `LifecycleHook.STARTUP`,
+   so an invalid graph aborts startup through the existing rollback path.
+   Shutdown reverses that order (dependents stop first); during shutdown an
+   invalid graph degrades to reversed registration order instead of
+   throwing, because shutdown stays best-effort.
+2. Status: lifecycle services track `starting | ready | failed | stopped`.
+   Registration starts at `starting`; the application signals readiness via
+   `setStatus(name, 'ready')` — the registry never infers readiness. Every
+   actual change emits `expresto-server.services.status.changed`.
+   `shutdownAll()` moves services to `stopped` (success) or `failed`
+   (shutdown threw). `getStatus()`/`listStatuses()` expose the state.
+3. Health: services may expose `health()` returning `{ ok, detail? }` or a
+   boolean. `healthAll()` aggregates them into
+   `Record<name, { ok, checked, status, detail? }>`; a throwing `health()`
+   counts as failed, services without `health()` are `ok` unless their
+   status is `failed`. `detail` is owner-authored and must not contain
+   secrets.
+4. Plain `set()` entries keep their old contract exactly: no status, no
+   warning, shut down after lifecycle services (reverse insertion order).
+
+## Consequences
+
+- Ops tooling gets one authoritative place for "what is up and why" —
+  the basis for the later ops/health endpoint work.
+- The `expresto-server.services.*` event family becomes a real state
+  machine consumers can alert on; payloads stay additive (registered now
+  also carries `dependsOn`).
+- Apps must mark services `ready` explicitly; a forgotten `setStatus`
+  shows as `starting`, never as a false `ready`.
+- Health detail strings are a secret-leak surface by design; the docs
+  assign responsibility to the service author, matching the framework's
+  existing config-masking boundary.
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:

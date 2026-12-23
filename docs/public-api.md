@@ -39,6 +39,11 @@ Stable event API:
 Stable service API:
 
 - `ServiceRegistry`
+- `ServiceStatus` type
+- `ServiceRegisterOptions` type
+- `ServiceHealthResult` type
+- `ServiceHealthReport` type
+- `ServiceStatusInfo` type
 
 Stable plugin API:
 

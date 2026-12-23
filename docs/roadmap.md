@@ -448,7 +448,7 @@ Goal: Central service lifecycle management.
 
 Tasks:
 
-- [ ] Support service dependencies
+- [x] Support service dependencies
 
 Example:
 
@@ -456,7 +456,7 @@ Example:
 registry.register("redis", redisClient, { dependsOn: ["config"] })
 ```
 
-- [ ] Track service status
+- [x] Track service status
 
 ```
 starting
@@ -465,11 +465,16 @@ failed
 stopped
 ```
 
-- [ ] Optional health checks
+- [x] Optional health checks
 
 ```
 service.health()
 ```
+
+Implemented in the lifecycle contract (ADR-012): `dependsOn` with
+fail-closed startup resolution, `getStatus()`/`setStatus()`/`listStatuses()`
+with `expresto-server.services.status.changed`, and `healthAll()` aggregating
+optional `health()` methods. See `docs/service-registry.md`.
 
 ---
 
