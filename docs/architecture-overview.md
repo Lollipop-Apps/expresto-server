@@ -266,7 +266,9 @@ expresto-server.websocket.disconnected
 # Security System
 
 Authentication and authorization are implemented by the `SecurityProvider`
-plus the `LifecycleHook.SECURITY` pipeline and controller metadata.
+plus the security hook pipeline (`beforeAuth` → authenticate → `afterAuth` →
+`beforeAuthorize` → `LifecycleHook.SECURITY` → `afterAuthorize`) and
+controller metadata.
 
 HTTP authentication sources:
 

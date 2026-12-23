@@ -59,6 +59,10 @@ Supported lifecycle hooks:
 - `LifecycleHook.POST_INIT`
 - `LifecycleHook.SHUTDOWN`
 - `LifecycleHook.SECURITY`
+- `LifecycleHook.BEFORE_AUTH`
+- `LifecycleHook.AFTER_AUTH`
+- `LifecycleHook.BEFORE_AUTHORIZE`
+- `LifecycleHook.AFTER_AUTHORIZE`
 
 Hook handlers receive a `HookContext` with:
 

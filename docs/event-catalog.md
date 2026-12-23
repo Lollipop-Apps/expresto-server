@@ -388,7 +388,15 @@ error.
 
 ### expresto-server.security.authorize
 
-Emitted when an authorization check occurs.
+Emitted once per matched request as the final authorization decision of the
+security hook pipeline (`beforeAuth` → authenticate → `afterAuth` →
+`beforeAuthorize` → `SECURITY` → `afterAuthorize`).
+
+`result: "allowed"` means the full pipeline passed and the request is handed
+to the controller. `result: "denied"` covers failed authentication, a blocking
+pipeline hook (thrown `HttpError`), a failing pipeline hook (fail-closed), and
+a hook that answered on the response itself (then `status` is the sent status
+code and `error` is `handled by security hook response`).
 
 Payload:
 

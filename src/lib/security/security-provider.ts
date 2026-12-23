@@ -26,7 +26,8 @@ export type RouteSecurityMeta = {
  * - JWT-Validierung (Header: Authorization: Bearer <token>)
  * - Basic Auth (Authorization: Basic <base64>)
  * - Setzt req.auth (und req.user für Backwards-Kompatibilität)
- * - Ruft LifecycleHook.SECURITY mit HookContext + request auf
+ * - Führt die Security-Hook-Pipeline aus: beforeAuth → Auth → afterAuth →
+ *   beforeAuthorize → SECURITY → afterAuthorize (fail-closed)
  *
  * Projekte hängen sich mit SECURITY-Hooks ein und prüfen Rollen/Claims/Resources selbst.
  */
@@ -111,32 +112,103 @@ export class SecurityProvider {
     this.eventBus?.emit(event, createEventPayload('security-provider', context));
   }
 
-  private async runSecurityHooks(req: Request): Promise<void> {
+  private async runSecurityHook(hook: LifecycleHook, req: Request, res: Response): Promise<void> {
     if (!this.hooks || !this.services) {
       return;
     }
 
-    await this.hooks.emit(LifecycleHook.SECURITY, {
+    await this.hooks.emit(hook, {
       config: this.config,
       logger: this.logger,
       services: this.services,
       eventBus: this.eventBus,
       request: req,
+      response: res,
     });
   }
 
+  /**
+   * Runs a security pipeline hook fail-closed: an explicit HttpError keeps
+   * its own status, any other hook error becomes the stage rejection status
+   * (401 for auth stages, 403 for authorize stages). A failing hook never
+   * lets the request pass.
+   */
+  private async runGuardedHook(
+    hook: LifecycleHook,
+    req: Request,
+    res: Response,
+    fallbackStatus: number
+  ): Promise<void> {
+    try {
+      await this.runSecurityHook(hook, req, res);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        throw err;
+      }
+      this.logger.app.error(
+        `Security hook [${hook}] failed, rejecting request fail-closed:`,
+        err
+      );
+      throw new HttpError(fallbackStatus, fallbackStatus === 401 ? 'Unauthorized' : 'Forbidden');
+    }
+  }
+
+  private async runSecurityHooks(req: Request, res: Response): Promise<void> {
+    await this.runSecurityHook(LifecycleHook.SECURITY, req, res);
+  }
+
+  /**
+   * Security pipeline for one matched request:
+   *
+   *   beforeAuth (secured routes only)
+   *   → authenticate (basic / jwt)
+   *   → afterAuth (secured routes only)
+   *   → beforeAuthorize (every matched route, incl. public)
+   *   → SECURITY hooks (every matched route, incl. public)
+   *   → afterAuthorize (every matched route, incl. public)
+   *
+   * A hook may also answer on `res` itself; once the response has started,
+   * the pipeline stops and the request never reaches the controller.
+   */
   private async authorizeRequest(
     req: Request,
     res: Response,
     meta: RouteSecurityMeta
   ): Promise<void> {
-    if (meta.mode === 'basic') {
-      await this.handleBasic(req, res);
-    } else if (meta.mode === 'jwt') {
-      await this.handleJwt(req);
+    const secured = meta.mode === 'basic' || meta.mode === 'jwt';
+
+    if (secured) {
+      await this.runGuardedHook(LifecycleHook.BEFORE_AUTH, req, res, 401);
+      if (res.headersSent) {
+        return;
+      }
+
+      if (meta.mode === 'basic') {
+        await this.handleBasic(req, res);
+      } else {
+        await this.handleJwt(req);
+      }
+      if (res.headersSent) {
+        return;
+      }
+
+      await this.runGuardedHook(LifecycleHook.AFTER_AUTH, req, res, 401);
+      if (res.headersSent) {
+        return;
+      }
     }
 
-    await this.runSecurityHooks(req);
+    await this.runGuardedHook(LifecycleHook.BEFORE_AUTHORIZE, req, res, 403);
+    if (res.headersSent) {
+      return;
+    }
+
+    await this.runSecurityHooks(req, res);
+    if (res.headersSent) {
+      return;
+    }
+
+    await this.runGuardedHook(LifecycleHook.AFTER_AUTHORIZE, req, res, 403);
   }
 
   private async handleRequest(
@@ -158,8 +230,19 @@ export class SecurityProvider {
     };
 
     try {
-      // Offene Routen und authentisierte Routen laufen beide durch denselben SECURITY-Hook.
       await this.authorizeRequest(req, res, meta);
+
+      if (res.headersSent) {
+        // A security hook answered on its own; the framework never hands
+        // the request to the controller (fail-closed).
+        this.emitSecurityEvent('expresto-server.security.authorize', {
+          ...reqMeta,
+          result: 'denied',
+          status: res.statusCode,
+          error: 'handled by security hook response',
+        });
+        return;
+      }
 
       this.emitSecurityEvent('expresto-server.security.authorize', {
         ...reqMeta,

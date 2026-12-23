@@ -484,7 +484,7 @@ Goal: Flexible authentication and authorization pipeline.
 
 Tasks:
 
-- [ ] Implement hook pipeline
+- [x] Implement hook pipeline (ADR-014)
 
 ```
 beforeAuth
@@ -493,7 +493,7 @@ beforeAuthorize
 afterAuthorize
 ```
 
-- [ ] Resource authorization hook
+- [x] Resource authorization hook
 
 ```
 expresto-server.security.authorize

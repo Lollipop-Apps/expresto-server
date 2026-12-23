@@ -35,6 +35,32 @@ export enum LifecycleHook {
    * Runs after JWT validation, allows custom security checks.
    */
   SECURITY = 'security',
+  /**
+   * Security pipeline stage: runs before credential validation on secured
+   * routes (mode basic/jwt) only. A throwing hook rejects the request
+   * fail-closed with 401 (an explicit HttpError keeps its own status).
+   */
+  BEFORE_AUTH = 'beforeAuth',
+  /**
+   * Security pipeline stage: runs after successful authentication on secured
+   * routes. Observer stage; a throwing hook still rejects fail-closed
+   * with 401 (an explicit HttpError keeps its own status).
+   */
+  AFTER_AUTH = 'afterAuth',
+  /**
+   * Security pipeline stage: runs before the final authorization decision
+   * for every matched route, including public ones. A throwing hook rejects
+   * the request fail-closed with 403 (an explicit HttpError keeps its own
+   * status).
+   */
+  BEFORE_AUTHORIZE = 'beforeAuthorize',
+  /**
+   * Security pipeline stage: runs after the authorization decision passed,
+   * directly before the request is handed to the controller. Observer stage;
+   * a throwing hook still rejects fail-closed with 403 (an explicit
+   * HttpError keeps its own status).
+   */
+  AFTER_AUTHORIZE = 'afterAuthorize',
 }
 
 /**
@@ -47,6 +73,11 @@ export interface HookContext {
   eventBus?: EventBus;
   services: ServiceRegistry;
   request?: import('express').Request;
+  /**
+   * Present only for request-scoped security pipeline hooks
+   * (SECURITY, BEFORE_AUTH, AFTER_AUTH, BEFORE_AUTHORIZE, AFTER_AUTHORIZE).
+   */
+  response?: import('express').Response;
 }
 
 type HookCallback = (ctx: HookContext) => void | Promise<void>;

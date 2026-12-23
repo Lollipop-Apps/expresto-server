@@ -225,6 +225,24 @@ Supported `HookManager` instance methods:
 | `off(hook, callback)`      | Remove a previously registered hook callback      |
 | `emit(hook, context)`      | Run all callbacks for a hook and await completion |
 
+Security hook pipeline (request-scoped, fail-closed; see
+[lifecycle-hooks.md](lifecycle-hooks.md) and
+[security.md](security.md)):
+
+- `LifecycleHook.BEFORE_AUTH` — before credential validation on secured
+  routes; blocking answers `401`
+- `LifecycleHook.AFTER_AUTH` — after successful authentication on secured
+  routes (observer; failures still reject with `401`)
+- `LifecycleHook.BEFORE_AUTHORIZE` — before the final authorization decision
+  on every matched route, including public ones; blocking answers `403`
+- `LifecycleHook.AFTER_AUTHORIZE` — after the decision passed, before the
+  controller (observer; failures still reject with `403`)
+
+For these hooks the `HookContext` additionally carries `response` (the
+Express response). Throwing an `HttpError` uses its status; any other error
+fails closed with the stage fallback (`401`/`403`). The final decision is
+emitted as the `expresto-server.security.authorize` event.
+
 Typical usage with the shared `hookManager`:
 
 ```ts
@@ -610,4 +628,4 @@ release:
 If one of these areas becomes supported later, it should first be added to this
 document and to the versioning policy.
 
-_Last updated: 2026-03-25_
+_Last updated: 2026-12-23_
