@@ -196,21 +196,21 @@ observability surface.
 
 Checklist:
 
-- [ ] Define a health contributor contract for services and infrastructure
+- [x] Define a health contributor contract for services and infrastructure
       dependencies.
-- [ ] Add readiness/liveness detail and dependency status reporting without
+- [x] Add readiness/liveness detail and dependency status reporting without
       exposing secrets.
-- [ ] Decide whether runtime log-level changes are supported; implement or
+- [x] Decide whether runtime log-level changes are supported; implement or
       remove the idea from docs.
-- [ ] Extend metrics and ops documentation with the final production policy.
-- [ ] Add tests for authenticated ops access, redaction, dependency health, and
+- [x] Extend metrics and ops documentation with the final production policy.
+- [x] Add tests for authenticated ops access, redaction, dependency health, and
       any mutating ops endpoints.
 
 Verification:
 
-- [ ] Health output is stable and documented
-- [ ] Protected ops behavior remains fail-closed
-- [ ] Observability docs match the real endpoint surface
+- [x] Health output is stable and documented
+- [x] Protected ops behavior remains fail-closed
+- [x] Observability docs match the real endpoint surface
 
 ### Recommended Merge Order
 
@@ -517,11 +517,14 @@ Goal: Structured logging with operational visibility.
 
 Tasks:
 
-- [ ] Add dynamic log level endpoint
+- [x] Add dynamic log level endpoint
 
 ```
 /__loglevel
 ```
+
+  Implemented with Package 6 (ADR-013): `GET`/`PUT` under the ops auth
+  policy, runtime-only, documented in `docs/operations.md`.
 
 - [ ] Add structured logging fields
 
