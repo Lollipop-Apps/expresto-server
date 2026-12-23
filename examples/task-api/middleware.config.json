@@ -53,7 +53,7 @@
       },
       "resilience": {
         "enabled": true,
-        "cron": "*/1 * * * *",
+        "cron": "*/5 * * * * *",
         "module": "./dist/jobs/resilience.job.js",
         "timeout": 5000,
         "retry": 2,
@@ -85,6 +85,14 @@
       "enabled": true,
       "options": {
         "maxEntries": 50
+      }
+    },
+    {
+      "name": "scheduler-observer",
+      "module": "./dist/plugins/scheduler-observer.plugin.js",
+      "enabled": true,
+      "options": {
+        "maxEntries": 100
       }
     }
   ]
