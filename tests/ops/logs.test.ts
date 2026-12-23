@@ -67,8 +67,7 @@ describe('Ops: __logs endpoint', () => {
     // The running server keeps appending to the same file (each request now
     // also logs a structured completion line, including this very request),
     // so a snapshot equality check would race. Assert instead that the
-    // endpoint returned a contiguous block that exists in the file and that
-    // no more lines are available behind it than the requested count.
+    // endpoint returned a contiguous block that exists in the file.
     const startIdx = all.findIndex((l) => l === lines[0]);
     expect(startIdx).toBeGreaterThanOrEqual(0);
     expect(all.slice(startIdx, startIdx + lines.length)).toEqual(lines);
