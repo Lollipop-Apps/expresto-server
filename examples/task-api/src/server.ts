@@ -37,6 +37,16 @@ async function main(): Promise<void> {
   const health = await runtime.services.healthAll();
   runtime.logger.app.info('Service registry lifecycle ready', { order: startupOrder, health });
 
+  // Health contributors (docs/operations.md → "GET /__health"): any
+  // infrastructure component can contribute to the /__health dependency
+  // report without being a lifecycle service. Detail strings must stay
+  // secret-free.
+  runtime.services.addHealthContributor('memory', () => {
+    const { heapUsed, heapTotal } = process.memoryUsage();
+    const usedRatio = heapTotal > 0 ? heapUsed / heapTotal : 0;
+    return { ok: usedRatio < 0.95, detail: `heap ${Math.round(usedRatio * 100)}% used` };
+  });
+
   let io: ReturnType<ExprestoRuntime['getSocketServer']> | undefined;
 
   const relay = (wsEvent: string) => (payload: unknown) => {

@@ -59,6 +59,10 @@ curl -H "authorization: Bearer $TOKEN" http://127.0.0.1:4000/api/audit/recent
 
 # ops
 curl http://127.0.0.1:4000/api/__health
+curl http://127.0.0.1:4000/api/__services
+curl http://127.0.0.1:4000/api/__loglevel
+curl -X PUT -H 'content-type: application/json' \
+  -d '{"level":"debug"}' http://127.0.0.1:4000/api/__loglevel
 ```
 
 ## Smoke check
