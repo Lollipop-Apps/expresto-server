@@ -4285,8 +4285,10 @@ is already at `maxConnectionsPerIp` authenticated connections. `scope:
 "message"` means a socket sent more than `maxMessagesPerSocket` messages
 inside the window; `action` then shows what the manager did with the socket.
 In `scope: "connection"` the `action` field reflects the configured policy,
-not an executed socket action (there is no socket to act on yet). Connection
-rejections do not emit `expresto-server.websocket.error`.
+not an executed socket action (there is no socket to act on yet). Rate-limit
+policy rejections (scope `connection`) do not emit
+`expresto-server.websocket.error`; auth rejections (`missing_token`,
+`invalid_token`) and internal limiter faults (`rate_limit_error`) do.
 
 ---
 

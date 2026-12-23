@@ -312,16 +312,43 @@ Stable release gate:
 - operational behavior remains fail-closed where required
 - example project demonstrates the supported operational setup
 
+## Unreleased (in main, not yet published)
+
+Status: merged into `main` after `1.1.0-beta.1`; no npm version assigned yet.
+
+Feature set currently in `main` and not part of any published package:
+
+- scheduler reliability: per-job `timeout`, `retry` with fixed/exponential
+  `backoff`, `job.timeout`/`job.retry` events, and `provider_error`
+  leader-lock handling (Package 5, ADR-011, EXPSTO-1/1N)
+- service registry lifecycle: `dependsOn` with fail-closed startup
+  resolution, status tracking with `expresto-server.services.status.changed`,
+  and `healthAll()` over optional `health()` methods (ADR-012)
+- ops and health maturity: health contributor contract on the registry,
+  `/__services` detail, runtime `GET`/`PUT /__loglevel`, optional
+  per-contributor health timeout (Package 6, ADR-013, ADR-017)
+- security hook pipeline: `beforeAuth`/`afterAuth`/`beforeAuthorize`/
+  `afterAuthorize` with fail-closed semantics (ADR-014)
+- WebSocket rate limiting: configurable `websocket.rateLimit` with the
+  `expresto-server.websocket.ratelimited` event (ADR-015)
+- structured logging: `requestId`/`service`/`module`/`duration` fields,
+  sanitised-and-echoed `x-request-id`, per-request completion lines (EXPSTO-6)
+- example app (`examples/task-api`) extended with rate-limit, request-id, and
+  live scheduler-retry smoke checks
+
+These features land in the tentative `1.3.0`/`1.4.0` scopes below once the
+next prerelease is cut; this document assigns no new version.
+
 ## Version Mapping Summary
 
 - `1.0.0-beta`: initial beta-foundation release
 - `1.0.0-beta.1`: beta foundation plus completed Package 4
 - `1.0.0`: `1.0.0-beta.1` plus Package 1
 - `1.1.0-beta`: prerelease carrying completed Package 2 and Package 3
-- `1.1.0-beta.1`: plugin-capable surface plus Package 1 example app (pending publish)
+- `1.1.0-beta.1`: plugin-capable surface plus Package 1 example app (published to npm on 2026-12-13)
 - `1.1.0`: stable release target for Packages 2 and 3
 - `1.2.0`: Package 1 example project plus example refresh
 - `1.3.0`: Package 5 plus example refresh
 - `1.4.0`: Package 6 plus example refresh
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-23_

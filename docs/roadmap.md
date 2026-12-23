@@ -9,7 +9,8 @@ full: false
 
 ## Release Readiness Packages
 
-This roadmap lists the remaining open packages.
+All packages listed below have been implemented and merged; this section is the
+implementation record of the release-readiness work.
 
 Package numbers stay stable as package IDs for planning and branch mapping. The
 active execution order is defined explicitly below.
@@ -18,8 +19,8 @@ The completed beta-foundation packages were removed from the active roadmap for
 clarity. Their outcomes are already reflected in the codebase, release notes,
 and supporting documentation.
 
-Each open package should be implemented in a dedicated branch and should not be
-split across multiple branches unless explicitly required.
+Each package was implemented in a dedicated branch and not split across
+multiple branches.
 
 Execution rule for release work:
 
@@ -32,10 +33,10 @@ Execution rule for release work:
 ## Stabilization Package (Post-beta, Pre-1.0.0)
 
 The first public npm prerelease is `1.0.0-beta`. The current follow-up
-prerelease for continued validation is `1.1.0-beta`. The release plan has
-been updated so that Package 4 is implemented next and becomes part of the
-stable `1.0.0` path. Package 1 follows immediately after it and closes the
-stable-release gate with a public example app.
+prerelease for continued validation is `1.1.0-beta.1`, published to npm on
+2026-12-13. Both stabilization packages below (4 and 1) are implemented and
+merged; Package 1 provides the public example app that the stable `1.0.0`
+release gate requires.
 
 ### Package 4 — WebSocket Extension API
 
@@ -100,12 +101,13 @@ explicitly changed.
 
 Status note:
 
-- Package 2 has now been implemented on its dedicated branch ahead of the
-  originally recommended execution order.
-- Package 3 has now been implemented on its dedicated branch ahead of the
-  originally recommended execution order.
-- The remaining packages in this section stay deferred until the release plan
-  changes explicitly.
+- All deferred packages have been implemented on their dedicated branches
+  ahead of the originally recommended execution order.
+- Packages 2 and 3 shipped with the `1.1.0-beta` prerelease line; the
+  Package 1 example app shipped with `1.1.0-beta.1`.
+- Package 5 (scheduler reliability) and Package 6 (ops and health maturity)
+  are merged into `main` and not yet published to npm; see
+  [releases.md](./releases.md).
 
 ### Package 2 — Real Clustering Support
 
@@ -340,17 +342,21 @@ socket.context.token
 socket.context.requestId
 ```
 
-- [ ] Document websocket usage
+- [x] Document websocket usage
 
 File:
 
 ```
-docs/architecture/websocket.md
+docs/websocket.md
 ```
 
 Optional:
 
 - [x] WebSocket rate limiting
+
+  Implemented with EXPSTO-5 (ADR-015): configurable `websocket.rateLimit`
+  enforced after successful handshake auth, edge-triggered
+  `expresto-server.websocket.ratelimited` event. See `docs/websocket.md`.
 
 ---
 
@@ -395,7 +401,7 @@ Example config:
 }
 ```
 
-- [ ] Extend job context
+- [x] Extend job context
 
 ```
 context.logger
@@ -403,6 +409,10 @@ context.services
 context.eventBus
 context.config
 ```
+
+  Done via the job contract: `run(ctx, options)` hands every job the full
+  `HookContext` (`logger`, `services`, `eventBus`, `config`). See
+  `docs/scheduler.md`.
 
 ---
 
@@ -417,23 +427,37 @@ Existing endpoints:
 /__routes
 /__config
 /__logs
+/__services
+/__loglevel
+/__metrics
 ```
 
 Tasks:
 
-- [ ] Add `/__services`
+- [x] Add `/__services`
+
+  Implemented with Package 6 (EXPSTO-3): lists every registry entry with
+  lifecycle status, `dependsOn`, and aggregated `health()` detail. See
+  `docs/operations.md`.
 
 Response:
 
 ```
 {
-  "services": ["db", "redis", "scheduler"]
+  "services": [
+    { "name": "scheduler", "kind": "lifecycle", "status": "ready", "dependsOn": [] }
+  ]
 }
 ```
 
 Optional:
 
-- [ ] Add `/__metrics`
+- [x] Add `/__metrics`
+
+  Implemented long before Package 6 (`src/lib/monitoring.ts`): Prometheus
+  endpoint at `metrics.endpoint` (default `/__metrics`) with process metrics
+  (uptime, memory, event loop lag) plus HTTP request/error/in-flight and
+  route/service gauges. See `docs/metrics.md`.
 
 Metrics may include:
 
@@ -503,14 +527,15 @@ afterAuthorize
 expresto-server.security.authorize
 ```
 
-- [ ] WebSocket authentication support
+- [x] WebSocket authentication support
 
-Token sources:
+Token sources, in precedence order (implemented in
+`src/lib/websocket/websocket-manager.ts`):
 
 ```
-Authorization header
-query.token
 auth.token
+query.token
+Authorization header
 ```
 
 ---
