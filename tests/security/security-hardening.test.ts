@@ -189,5 +189,33 @@ describe('Security hardening', () => {
 
     expect(allowed.status).toBe(200);
     expect(allowed.body.status).toBe('ok');
+
+    // P6 endpoints follow the same ops auth policy (fail-closed).
+    const deniedServices = await request(runtime.app).get('/api/__services');
+    expect(deniedServices.status).toBe(401);
+
+    const allowedServices = await request(runtime.app)
+      .get('/api/__services')
+      .auth('ops', 'secret123', { type: 'basic' });
+    expect(allowedServices.status).toBe(200);
+    expect(Array.isArray(allowedServices.body.services)).toBe(true);
+
+    const deniedLoglevel = await request(runtime.app)
+      .put('/api/__loglevel')
+      .send({ level: 'debug' });
+    expect(deniedLoglevel.status).toBe(401);
+
+    const allowedLoglevel = await request(runtime.app)
+      .put('/api/__loglevel')
+      .auth('ops', 'secret123', { type: 'basic' })
+      .send({ level: 'debug' });
+    expect(allowedLoglevel.status).toBe(200);
+    expect(allowedLoglevel.body).toEqual({ application: 'DEBUG', access: 'DEBUG' });
+
+    // Restore the configured level so other tests keep quiet logs.
+    await request(runtime.app)
+      .put('/api/__loglevel')
+      .auth('ops', 'secret123', { type: 'basic' })
+      .send({ level: 'fatal' });
   });
 });

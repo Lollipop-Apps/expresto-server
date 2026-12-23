@@ -61,8 +61,16 @@ Lifecycle additions (additive, see ADR-012):
 - `resolveStartupOrder()` — dependency-resolved startup order (fail-closed)
 - `healthAll()` — aggregated health report for all lifecycle services
 
+Health contributor additions (additive, see ADR-013):
+
+- `addHealthContributor(name, contributor)` — register/replace a named probe
+- `removeHealthContributor(name)` — remove one; returns whether it existed
+- `listHealthContributors()` — contributor names in registration order
+- `healthContributions()` — run all contributors, `Record<name, { ok, detail? }>`
+
 Exported types: `ServiceStatus`, `ServiceRegisterOptions`,
-`ServiceHealthResult`, `ServiceHealthReport`, `ServiceStatusInfo`.
+`ServiceHealthResult`, `ServiceHealthReport`, `ServiceStatusInfo`,
+`HealthContributor`.
 
 ## Lifecycle
 
@@ -133,6 +141,34 @@ class CacheService {
 
 `detail` strings are authored by service owners and must never contain
 secrets.
+
+### Health contributors (`addHealthContributor()`)
+
+Components that are not lifecycle services (or that you simply do not want
+to `register()`) can still contribute to the `/__health` dependency report.
+A contributor is a named function returning `{ ok, detail? }` or a boolean,
+sync or async:
+
+```ts
+runtime.services.addHealthContributor('search-index', () => ({
+  ok: index.isHealthy(),
+  detail: `${index.docCount} docs`,
+}));
+```
+
+Rules:
+
+- Names are unique; adding an existing name replaces the contributor.
+- A throwing/rejecting contributor counts as `ok: false` with the error
+  message as detail.
+- `healthContributions()` runs all of them and returns
+  `Record<name, { ok, detail? }>` in registration order.
+- `shutdownAll()` clears contributors together with the registry.
+- `detail` is owner-authored and must never contain secrets — same boundary
+  as `health()` detail.
+
+See [ops endpoints](./operations.md) for how these reports surface in
+`/__health`.
 
 ## Shutdown Behavior
 

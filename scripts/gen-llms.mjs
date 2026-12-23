@@ -42,6 +42,7 @@ const SOURCES = [
   'docs/lifecycle-hooks.md',
   'docs/scheduler.md',
   'docs/websocket.md',
+  'docs/operations.md',
   'docs/metrics.md',
   'docs/clustering.md',
   'docs/plugin-system.md',

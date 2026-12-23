@@ -1,0 +1,148 @@
+---
+title: Ops endpoints
+description: Operations surface under the context root - /__health with readiness/liveness and dependency status, /__services registry inventory, /__routes, /__config, /__logs, /__loglevel runtime log levels, auth policy, and redaction rules. Read for monitoring, probes, and fail-closed ops access.
+group: Operations
+order: 5
+full: true
+---
+# Ops Endpoints
+
+expresto-server mounts a read-mostly operations surface under the
+`contextRoot` (default: `/api/__*`). The endpoints are designed to be safe
+by default: redacted output, no instance serialization, fail-closed auth.
+
+## Endpoint Overview
+
+| Endpoint            | Method    | Purpose                                            |
+| ------------------- | --------- | -------------------------------------------------- |
+| `/__health`         | `GET`     | liveness/readiness probe with dependency status    |
+| `/__services`       | `GET`     | registry inventory: status, dependencies, health   |
+| `/__routes`         | `GET`     | registered routes with method/path/secure/source   |
+| `/__config`         | `GET`     | active config with secret values redacted          |
+| `/__logs/:type`     | `GET`     | log tail (`application` or `access`, `?lines=N`)   |
+| `/__loglevel`       | `GET/PUT` | read/modify framework log levels at runtime        |
+| `/__metrics`        | `GET`     | Prometheus metrics (outside `contextRoot`, see [metrics](./metrics.md)) |
+
+## Auth Policy (fail-closed)
+
+All ops endpoints except `/__metrics` share one policy configured via:
+
+```json
+{
+  "ops": {
+    "enabled": true,
+    "secure": "none"
+  }
+}
+```
+
+- `ops.enabled: false` removes the entire ops router (requests 404).
+- `ops.secure` is `none`, `basic`, or `jwt`; the security middleware wraps
+  every ops route, including mutating ones.
+- In `NODE_ENV=production`, startup fails unless ops are disabled or
+  protected (`basic`/`jwt`). Nothing is exposed without auth in production.
+- `/__metrics` is mounted outside `contextRoot` and is not covered by the
+  ops policy; protect it at the network/proxy layer or disable it.
+
+## `GET /__health`
+
+The health probe distinguishes the two orchestrator questions:
+
+```json
+{
+  "status": "ok",
+  "uptime": 123.4,
+  "pid": 4242,
+  "services": ["cache", "tasks", "routes"],
+  "cluster": { "role": "single", "configured": false, "active": false },
+  "liveness": { "alive": true },
+  "readiness": { "ready": true, "failedDependencies": [] },
+  "dependencies": {
+    "cache": { "ok": true, "source": "service", "status": "ready", "checked": true },
+    "search-index": { "ok": true, "source": "contributor", "detail": "42 docs" }
+  }
+}
+```
+
+- `liveness.alive` is process-level only: reaching the handler proves the
+  event loop serves requests. Dependencies never fail liveness, because
+  restarting the process would not fix a failing database.
+- `readiness.ready` is `true` only when every dependency reports `ok`.
+  A failed dependency turns the result red: `status: "unhealthy"`,
+  `readiness.failedDependencies` lists the names, and the HTTP status is
+  **503** so probes and load balancers can gate on it.
+- `dependencies` merges two sources (see
+  [service registry](./service-registry.md)):
+  - `source: "service"` — lifecycle services from `healthAll()`
+    (with `status` and `checked`),
+  - `source: "contributor"` — explicit probes from
+    `addHealthContributor(name, fn)` (`{ ok, detail? }` or boolean).
+
+## `GET /__services`
+
+Registry inventory for ops:
+
+```json
+{
+  "services": [
+    {
+      "name": "tasks",
+      "kind": "lifecycle",
+      "status": "ready",
+      "dependsOn": ["cache"],
+      "health": { "ok": true, "checked": true, "status": "ready", "detail": "1 task" }
+    },
+    { "name": "routes", "kind": "plain" }
+  ]
+}
+```
+
+- `kind: "lifecycle"` entries come from `register()` and carry status,
+  declared dependencies, and the aggregated health report.
+- `kind: "plain"` entries come from `set()` and are listed by name only.
+- Service instances are never serialized: instance fields (credentials,
+  connection strings, payloads) cannot leak through this endpoint.
+
+## `GET|PUT /__loglevel`
+
+Runtime log levels of the two framework categories:
+
+```
+GET  /api/__loglevel  ->  { "application": "INFO", "access": "INFO" }
+PUT  /api/__loglevel  { "level": "debug" }  ->  { "application": "DEBUG", "access": "DEBUG" }
+```
+
+- Accepted levels: `off`, `fatal`, `error`, `warn`, `info`, `debug`,
+  `trace` (case-insensitive). Anything else fails with 400
+  `INVALID_LOG_LEVEL`.
+- The change is runtime-only and not persisted: the configured `log.level`
+  applies again after a restart.
+- Fail-closed: without an attached logger bundle the endpoint answers 503
+  `LOGLEVEL_UNAVAILABLE`; it is covered by the ops auth policy like every
+  other ops route, so the only mutating ops endpoint requires the same
+  credentials as `/__config`.
+
+## Redaction Rules
+
+- `/__config` masks every key matching `secret|password|token|key` and all
+  values under `auth.basic.users`.
+- `/__health` and `/__services` never serialize service instances; they
+  expose only registry metadata plus owner-authored `detail` strings.
+  `detail` must never contain secrets — the service author owns that text.
+- `/__loglevel` exposes level names only.
+
+## Cluster Note
+
+Ops responses are per-process in clustered runtimes; the `cluster` block in
+`/__health` makes it explicit which kind of worker answered. There is no
+cross-worker aggregation.
+
+## Events
+
+Every ops read emits an event (`expresto-server.ops.health_read`,
+`ops.services_read`, `ops.routes_read`, `ops.config_read`,
+`ops.logs_read`, `ops.loglevel_read`, `ops.loglevel_changed`,
+`ops.loglevel_error`, plus `*_error` variants); see the
+[event catalog](./event-catalog.md).
+
+_Last updated: 2026-12-23_

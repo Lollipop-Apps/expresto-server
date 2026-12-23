@@ -12,8 +12,12 @@
  *
  * Optional app.locals used:
  * - `app.locals.eventBus`: EventBus-like object with `emit(event, payload)`
- * - `app.locals.services`: ServiceRegistry-like object with `getAll()`
+ * - `app.locals.services`: ServiceRegistry-like object with `getAll()` and
+ *   optional lifecycle methods (`listStatuses`, `healthAll`,
+ *   `healthContributions`)
  * - `app.locals.config`: Config-like object with `log.application` / `log.access`
+ * - `app.locals.logger`: logger bundle with `app` / `access` categories whose
+ *   `level` property can be read and assigned (used by `/__loglevel`)
  */
 import express from 'express';
 import path from 'node:path';
@@ -44,9 +48,39 @@ type EventBusLike = {
  * Minimal ServiceRegistry contract.
  *
  * The bootstrap may attach the real ServiceRegistry to `app.locals.services`.
+ * Only `getAll()` is required; the lifecycle/health methods are optional so
+ * plain test doubles keep working.
  */
 type ServicesLike = {
   getAll: () => Record<string, unknown>;
+  listStatuses?: () => Array<{ name: string; status: string; dependsOn: string[] }>;
+  healthAll?: () => Promise<Record<string, ServiceHealthLike>>;
+  healthContributions?: () => Promise<Record<string, { ok: boolean; detail?: string }>>;
+};
+
+/** Health report shape as produced by ServiceRegistry.healthAll(). */
+type ServiceHealthLike = {
+  ok: boolean;
+  checked?: boolean;
+  status?: string;
+  detail?: string;
+};
+
+/**
+ * Minimal logger bundle contract for `/__loglevel`.
+ *
+ * The bootstrap attaches the log4js-backed `AppLogger` to `app.locals.logger`.
+ * Levels are read/written through the `level` property: log4js returns a
+ * `Level` object (`{ levelStr }`) from the getter and accepts a level name
+ * string on the setter; plain test doubles may use a plain string instead.
+ */
+type LogLevelLoggerLike = {
+  level?: string | { levelStr?: string };
+};
+
+type LoggerLike = {
+  app?: LogLevelLoggerLike;
+  access?: LogLevelLoggerLike;
 };
 
 /**
@@ -121,6 +155,64 @@ function getClusterInfo(req: express.Request): ClusterInfoLike | undefined {
 }
 
 /**
+ * Retrieve the optional logger bundle from `app.locals`.
+ *
+ * Populated by the bootstrap; required by `/__loglevel`.
+ */
+function getLogger(req: express.Request): LoggerLike | undefined {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (req.app.locals as any).logger as LoggerLike | undefined;
+}
+
+/**
+ * Collects the dependency health report for `/__health`:
+ * lifecycle services (via `healthAll()`) first, then explicit
+ * {@link HealthContributor} contributions (via `healthContributions()`).
+ * Only ok/status/checked/detail cross this boundary; service instances and
+ * their fields are never serialized.
+ */
+async function collectHealthDependencies(
+  services: ServicesLike | undefined
+): Promise<Record<string, HealthDependency>> {
+  const dependencies: Record<string, HealthDependency> = {};
+  if (!services) {
+    return dependencies;
+  }
+
+  const reports = (await services.healthAll?.()) ?? {};
+  for (const [name, report] of Object.entries(reports)) {
+    dependencies[name] = {
+      ok: Boolean(report.ok),
+      source: 'service',
+      ...(report.status !== undefined ? { status: report.status } : {}),
+      ...(report.checked !== undefined ? { checked: report.checked } : {}),
+      ...(report.detail !== undefined ? { detail: report.detail } : {}),
+    };
+  }
+
+  const contributions = (await services.healthContributions?.()) ?? {};
+  for (const [name, contribution] of Object.entries(contributions)) {
+    dependencies[name] = {
+      ok: Boolean(contribution.ok),
+      source: 'contributor',
+      ...(contribution.detail !== undefined ? { detail: contribution.detail } : {}),
+    };
+  }
+
+  return dependencies;
+}
+
+/** One entry of the `/__health` dependency report. */
+interface HealthDependency {
+  ok: boolean;
+  /** Where the report comes from: lifecycle service or explicit contributor. */
+  source: 'service' | 'contributor';
+  status?: string;
+  checked?: boolean;
+  detail?: string;
+}
+
+/**
  * Redacts secret-like config values before they are exposed via `GET /__config`.
  *
  * Rules:
@@ -180,19 +272,37 @@ function redact(value: unknown, path: string[] = []): unknown {
 /**
  * GET /__health
  *
- * Lightweight health probe.
+ * Health probe with liveness/readiness detail and dependency status.
  *
  * Response:
- * - status: always "ok" when this handler is reached
+ * - status: "ok" when every dependency is healthy, "unhealthy" otherwise
  * - uptime: process uptime in seconds
  * - services: names of registered services (if ServiceRegistry is available)
+ * - liveness: process-level aliveness; reaching this handler proves the
+ *   event loop serves requests, so `alive` is always true here. Dependencies
+ *   never fail liveness (a restart would not fix a failing database).
+ * - readiness: ready only when every dependency (lifecycle service or health
+ *   contributor) reports `ok`; `failedDependencies` lists the failing names.
+ * - dependencies: per-name health from `healthAll()` (source `service`) and
+ *   `healthContributions()` (source `contributor`); instances are never
+ *   serialized, only ok/status/checked/detail. Detail strings are
+ *   owner-authored and must not contain secrets.
+ *
+ * HTTP status: 200 while all dependencies are ok, 503 once any dependency
+ * fails (red result for orchestrators and load balancers).
  *
  * Emits: expresto-server.ops.health_read
  */
-opsController.get('/__health', (req, res) => {
+opsController.get('/__health', async (req, res) => {
   const services = getServices(req);
   const serviceNames = services ? Object.keys(services.getAll()) : [];
   const cluster = getClusterInfo(req);
+
+  const dependencies = await collectHealthDependencies(services);
+  const failedDependencies = Object.entries(dependencies)
+    .filter(([, dep]) => !dep.ok)
+    .map(([name]) => name);
+  const ready = failedDependencies.length === 0;
 
   getEventBus(req)?.emit(
     'expresto-server.ops.health_read',
@@ -200,16 +310,70 @@ opsController.get('/__health', (req, res) => {
       endpoint: '/__health',
       services: serviceNames,
       cluster,
+      status: ready ? 'ok' : 'unhealthy',
+      failedDependencies,
     })
   );
 
-  res.json({
-    status: 'ok',
+  res.status(ready ? 200 : 503).json({
+    status: ready ? 'ok' : 'unhealthy',
     uptime: process.uptime(),
     pid: process.pid,
     services: serviceNames,
     cluster,
+    liveness: { alive: true },
+    readiness: { ready, failedDependencies },
+    dependencies,
   });
+});
+
+/**
+ * GET /__services
+ *
+ * Registry inventory for ops: every registry entry with its kind and, for
+ * lifecycle services, status, dependencies, and aggregated health.
+ *
+ * Response: `{ services: [...] }` where each entry is
+ * - lifecycle: `{ name, kind: "lifecycle", status, dependsOn, health? }`
+ * - plain `set()` entries: `{ name, kind: "plain" }`
+ *
+ * Service instances are never serialized; only the metadata above crosses
+ * this boundary. Falls back gracefully when the attached registry lacks
+ * lifecycle methods (plain test doubles).
+ *
+ * Emits: expresto-server.ops.services_read
+ */
+opsController.get('/__services', async (req, res) => {
+  const services = getServices(req);
+  const all = services ? services.getAll() : {};
+  const statusByName = new Map(
+    (services?.listStatuses?.() ?? []).map(info => [info.name, info])
+  );
+  const health = (await services?.healthAll?.()) ?? {};
+
+  const entries = Object.keys(all).map(name => {
+    const info = statusByName.get(name);
+    if (!info) {
+      return { name, kind: 'plain' as const };
+    }
+    return {
+      name,
+      kind: 'lifecycle' as const,
+      status: info.status,
+      dependsOn: info.dependsOn,
+      ...(health[name] !== undefined ? { health: health[name] } : {}),
+    };
+  });
+
+  getEventBus(req)?.emit(
+    'expresto-server.ops.services_read',
+    createEventPayload('ops-controller', {
+      endpoint: '/__services',
+      count: entries.length,
+    })
+  );
+
+  res.json({ services: entries });
 });
 
 /**
@@ -370,4 +534,140 @@ opsController.get('/__logs/:type', async (req, res) => {
     });
     res.status(500).json({ error: `Could not read log: ${String(err)}` });
   }
+});
+
+/**
+ * Accepted runtime log levels (log4js category levels, case-insensitive).
+ */
+const LOG_LEVELS = ['off', 'fatal', 'error', 'warn', 'info', 'debug', 'trace'] as const;
+
+function currentLevel(logger: LogLevelLoggerLike | undefined): string | undefined {
+  const level = logger?.level;
+  if (typeof level === 'string') {
+    return level;
+  }
+  if (level && typeof level === 'object' && typeof level.levelStr === 'string') {
+    return level.levelStr;
+  }
+  return undefined;
+}
+
+/**
+ * Shared precondition for `/__loglevel`: the bootstrap must have attached a
+ * logger bundle with both categories. Fail-closed with 503 when missing.
+ */
+function requireLogger(req: express.Request): LoggerLike | undefined {
+  const logger = getLogger(req);
+  if (logger?.app && logger?.access) {
+    return logger;
+  }
+  return undefined;
+}
+
+/**
+ * GET /__loglevel
+ *
+ * Current runtime log levels of the framework logger categories.
+ *
+ * Response: `{ application: string, access: string }`
+ *
+ * Returns 503 LOGLEVEL_UNAVAILABLE when no logger bundle is attached.
+ *
+ * Emits: expresto-server.ops.loglevel_read
+ */
+opsController.get('/__loglevel', (req, res) => {
+  const logger = requireLogger(req);
+  if (!logger) {
+    return res.status(503).json({
+      error: {
+        code: 'LOGLEVEL_UNAVAILABLE',
+        message: 'no logger bundle attached (app.locals.logger)',
+      },
+    });
+  }
+
+  getEventBus(req)?.emit(
+    'expresto-server.ops.loglevel_read',
+    createEventPayload('ops-controller', { endpoint: '/__loglevel' })
+  );
+
+  res.json({
+    application: currentLevel(logger.app),
+    access: currentLevel(logger.access),
+  });
+});
+
+/**
+ * PUT /__loglevel
+ *
+ * Sets the runtime log level of both framework categories at once.
+ *
+ * Body: `{ "level": "debug" }` — one of off/fatal/error/warn/info/debug/trace
+ * (case-insensitive). The change is runtime-only: it is not persisted and the
+ * configured `log.level` applies again after a restart.
+ *
+ * Responses:
+ * - 200 `{ application, access }` with the levels actually in effect
+ * - 400 INVALID_LOG_LEVEL for a missing/unknown level
+ * - 503 LOGLEVEL_UNAVAILABLE when no logger bundle is attached
+ *
+ * Emits:
+ * - expresto-server.ops.loglevel_changed on success (from/to)
+ * - expresto-server.ops.loglevel_error on invalid level
+ */
+opsController.put('/__loglevel', (req, res) => {
+  const logger = requireLogger(req);
+  if (!logger) {
+    return res.status(503).json({
+      error: {
+        code: 'LOGLEVEL_UNAVAILABLE',
+        message: 'no logger bundle attached (app.locals.logger)',
+      },
+    });
+  }
+
+  const requested = (req.body as { level?: unknown } | undefined)?.level;
+  const level = typeof requested === 'string' ? requested.toLowerCase() : '';
+  if (!(LOG_LEVELS as readonly string[]).includes(level)) {
+    getEventBus(req)?.emit(
+      'expresto-server.ops.loglevel_error',
+      createEventPayload('ops-controller', {
+        endpoint: '/__loglevel',
+        requested: String(requested ?? ''),
+        status: 400,
+      })
+    );
+    return res.status(400).json({
+      error: {
+        code: 'INVALID_LOG_LEVEL',
+        message: `level must be one of: ${LOG_LEVELS.join(', ')}`,
+      },
+    });
+  }
+
+  const from = {
+    application: currentLevel(logger.app),
+    access: currentLevel(logger.access),
+  };
+  if (logger.app) {
+    logger.app.level = level;
+  }
+  if (logger.access) {
+    logger.access.level = level;
+  }
+  const to = {
+    application: currentLevel(logger.app),
+    access: currentLevel(logger.access),
+  };
+
+  getEventBus(req)?.emit(
+    'expresto-server.ops.loglevel_changed',
+    createEventPayload('ops-controller', {
+      endpoint: '/__loglevel',
+      from,
+      to,
+    })
+  );
+
+  res.json(to);
 });

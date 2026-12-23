@@ -77,7 +77,7 @@ silently ignored.
 | `host`                             | Interface used by the CLI listener                                                  |
 | `contextRoot`                      | Prefix for controller routes and ops endpoints                                      |
 | `controllersPath`                  | Directory containing controller modules                                             |
-| `log.level`                        | `error`, `warn`, `info`, `debug`, `trace`, or `fatal`                               |
+| `log.level`                        | `error`, `warn`, `info`, `debug`, `trace`, or `fatal`; runtime changes via `PUT /__loglevel` are not persisted |
 | `log.application`                  | Application log file                                                                |
 | `log.access`                       | Access log file                                                                     |
 | `log.traceRequests`                | Extra request tracing in logger integration                                         |

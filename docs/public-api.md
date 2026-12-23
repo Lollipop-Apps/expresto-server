@@ -44,6 +44,7 @@ Stable service API:
 - `ServiceHealthResult` type
 - `ServiceHealthReport` type
 - `ServiceStatusInfo` type
+- `HealthContributor` type
 
 Stable plugin API:
 

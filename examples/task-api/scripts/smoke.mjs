@@ -119,12 +119,68 @@ let created;
   );
 }
 
-// 6. ops endpoints
+// 6. ops endpoints (docs/operations.md)
 {
-  const health = await fetch(`${base}/api/__health`);
-  check('GET /api/__health', health.status === 200);
-  const routes = await fetch(`${base}/api/__routes`);
-  check('GET /api/__routes', routes.status === 200);
+  const healthRes = await fetch(`${base}/api/__health`);
+  const health = await healthRes.json();
+  check('GET /api/__health green', healthRes.status === 200 && health.status === 'ok');
+  check(
+    'health separates liveness/readiness',
+    health.liveness?.alive === true &&
+      health.readiness?.ready === true &&
+      Array.isArray(health.readiness?.failedDependencies)
+  );
+  check(
+    'health dependency sources (service + contributor)',
+    health.dependencies?.tasks?.source === 'service' &&
+      health.dependencies?.memory?.source === 'contributor' &&
+      health.dependencies?.memory?.ok === true,
+    JSON.stringify(health.dependencies?.memory ?? null)
+  );
+
+  const servicesRes = await fetch(`${base}/api/__services`);
+  const services = await servicesRes.json();
+  const byName = Object.fromEntries((services.services ?? []).map(s => [s.name, s]));
+  check(
+    'GET /api/__services lifecycle status + health',
+    servicesRes.status === 200 &&
+      byName.tasks?.kind === 'lifecycle' &&
+      byName.tasks?.status === 'ready' &&
+      byName.tasks?.health?.ok === true &&
+      byName.tasks?.dependsOn?.includes('cache') === true
+  );
+  check('GET /api/__services lists plain entries', byName.routes?.kind === 'plain');
+
+  const routesRes = await fetch(`${base}/api/__routes`);
+  check('GET /api/__routes', routesRes.status === 200);
+
+  const levelBefore = await (await fetch(`${base}/api/__loglevel`)).json();
+  check(
+    'GET /api/__loglevel',
+    typeof levelBefore.application === 'string' && typeof levelBefore.access === 'string'
+  );
+  const putLevel = await fetch(`${base}/api/__loglevel`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ level: 'debug' }),
+  });
+  const putBody = await putLevel.json();
+  check(
+    'PUT /api/__loglevel -> DEBUG',
+    putLevel.status === 200 && putBody.application === 'DEBUG' && putBody.access === 'DEBUG'
+  );
+  const badLevel = await fetch(`${base}/api/__loglevel`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ level: 'shout' }),
+  });
+  check('PUT /api/__loglevel invalid -> 400', badLevel.status === 400);
+  // restore the configured level
+  await fetch(`${base}/api/__loglevel`, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ level: levelBefore.application }),
+  });
 }
 
 // 7. WebSocket handshake (JWT required) + live event relay
