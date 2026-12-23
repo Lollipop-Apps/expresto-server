@@ -193,7 +193,8 @@ Payload:
 
 ### expresto-server.scheduler.job.start
 
-Emitted when a scheduled job begins execution.
+Emitted when a job attempt begins execution. A run with `retry` configured
+emits one `.start` per attempt.
 
 Payload:
 
@@ -203,6 +204,8 @@ Payload:
   source?: string
   context?: object
   job: string
+  attempt: number
+  maxAttempts: number
 }
 ```
 
@@ -210,7 +213,7 @@ Payload:
 
 ### expresto-server.scheduler.job.success
 
-Emitted when a job finishes successfully.
+Emitted when a job run finishes successfully (possibly after retries).
 
 Payload:
 
@@ -221,6 +224,52 @@ Payload:
   context?: object
   job: string
   durationMs: number
+  attempt: number
+  maxAttempts: number
+  attempts: number
+}
+```
+
+---
+
+### expresto-server.scheduler.job.timeout
+
+Emitted when an attempt exceeds the job's configured `timeout`. The attempt
+then counts as failed, so a `.retry` or `.error` event follows.
+
+Payload:
+
+```
+{
+  ts: string
+  source: "scheduler-service"
+  job: string
+  attempt: number
+  maxAttempts: number
+  timeoutMs: number
+  durationMs: number
+}
+```
+
+---
+
+### expresto-server.scheduler.job.retry
+
+Emitted when a failed attempt will be retried after `delayMs` of backoff.
+
+Payload:
+
+```
+{
+  ts: string
+  source: "scheduler-service"
+  job: string
+  attempt: number
+  nextAttempt: number
+  maxAttempts: number
+  delayMs: number
+  cause: "error" | "timeout"
+  error: object
 }
 ```
 
@@ -228,7 +277,9 @@ Payload:
 
 ### expresto-server.scheduler.job.error
 
-Emitted when a job fails.
+Emitted when a job run fails. `exhausted: true` means all `1 + retry`
+attempts failed; `attempts` reports how many were made. `cause` is the
+failure class of the final attempt.
 
 Payload:
 
@@ -240,6 +291,11 @@ Payload:
   job: string
   durationMs: number
   error: unknown
+  attempt: number
+  maxAttempts: number
+  attempts: number
+  exhausted: boolean
+  cause: "error" | "timeout"
 }
 ```
 

@@ -1,6 +1,12 @@
 import * as cron from 'node-cron';
 import type { ScheduledTask } from 'node-cron';
-import { SchedulerConfig, SchedulerJobConfig, SchedulerModule, HookContext } from './types';
+import {
+  SchedulerConfig,
+  SchedulerJobBackoffConfig,
+  SchedulerJobConfig,
+  SchedulerModule,
+  HookContext,
+} from './types';
 import { createEventPayload, type StableEventBus } from '../events';
 
 type Scheduled = {
@@ -15,6 +21,14 @@ type EventBusLike = {
   emit: StableEventBus['emit'];
 };
 
+/** Markiert eine Versuchsausführung, die durch das konfigurierte Job-Timeout beendet wurde. */
+class JobTimeoutError extends Error {
+  constructor(job: string, timeoutMs: number) {
+    super(`[Scheduler] job "${job}" exceeded timeout of ${timeoutMs}ms`);
+    this.name = 'SchedulerJobTimeout';
+  }
+}
+
 function getEventBus(ctx: HookContext): EventBusLike | undefined {
   // HookContext may or may not expose an EventBus depending on the bootstrap wiring.
   // We keep this optional to avoid breaking standalone scheduler usage.
@@ -27,6 +41,24 @@ function serializeError(err: unknown): { name?: string; message: string; stack?:
     return { name: err.name, message: err.message, stack: err.stack };
   }
   return { message: String(err) };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/** Berechnet die Retry-Verzögerung nach fehlgeschlagenem Versuch `attempt` (1-basiert). */
+export function computeBackoffDelay(
+  backoff: SchedulerJobBackoffConfig | undefined,
+  attempt: number
+): number {
+  const base = backoff?.baseMs ?? 0;
+  const mode = backoff?.mode ?? 'fixed';
+  let delay = mode === 'exponential' ? base * 2 ** (attempt - 1) : base;
+  if (backoff?.maxMs !== undefined) {
+    delay = Math.min(delay, backoff.maxMs);
+  }
+  return delay;
 }
 
 export class SchedulerService {
@@ -68,7 +100,8 @@ export class SchedulerService {
     });
   }
 
-  /** Registriert eine Cron-Task (mit Reentrancy-Guard & optional leaderOnly) */
+  /** Registriert eine Cron-Task (mit Reentrancy-Guard, optionaler leaderOnly-Prüfung,
+   *  pro Job konfigurierbarem Timeout sowie Retry mit Backoff) */
   register(name: string, cfg: SchedulerJobConfig, mod: SchedulerModule) {
     if (this.tasks.has(name)) {
       throw new Error(`[Scheduler] job "${name}" already registered`);
@@ -78,51 +111,7 @@ export class SchedulerService {
       task: cron.schedule(
         cfg.cron,
         async () => {
-          if (scheduled.running) {
-            this.ctx.logger.app.warn(`[Scheduler] skip "${name}" — still running`);
-            this.emit('expresto-server.scheduler.job.skipped', {
-              job: name,
-              reason: 'running',
-            });
-            return;
-          }
-          // leaderOnly optional prüfen (process-scope; für verteilte Locks später LockProvider nutzen)
-          if (cfg.leaderOnly && this.leaderCheck) {
-            const ok = await Promise.resolve(this.leaderCheck());
-            if (!ok) {
-              this.ctx.logger.app.debug(`[Scheduler] skip "${name}" — not leader`);
-              this.emit('expresto-server.scheduler.job.skipped', {
-                job: name,
-                reason: 'not_leader',
-              });
-              return;
-            }
-          }
-          scheduled.running = true;
-          const started = Date.now();
-          this.ctx.logger.app.info(`[Scheduler] start "${name}"`);
-          this.emit('expresto-server.scheduler.job.start', {
-            job: name,
-          });
-          try {
-            await mod.run(this.ctx, cfg.options);
-            const dur = Date.now() - started;
-            this.ctx.logger.app.info(`[Scheduler] done "${name}" in ${dur}ms`);
-            this.emit('expresto-server.scheduler.job.success', {
-              job: name,
-              durationMs: dur,
-            });
-          } catch (err) {
-            const dur = Date.now() - started;
-            this.ctx.logger.app.error(`[Scheduler] error in "${name}"`, err);
-            this.emit('expresto-server.scheduler.job.error', {
-              job: name,
-              durationMs: dur,
-              error: serializeError(err),
-            });
-          } finally {
-            scheduled.running = false;
-          }
+          await this.runScheduled(scheduled);
         },
         { timezone: cfg.timezone || this.tz }
       ),
@@ -132,6 +121,146 @@ export class SchedulerService {
     };
     scheduled.task.start();
     this.tasks.set(name, scheduled);
+  }
+
+  /** Ein Trigger-Lauf: Guards prüfen, dann Versuche mit Timeout/Retry ausführen. */
+  private async runScheduled(scheduled: Scheduled): Promise<void> {
+    const { name, cfg } = scheduled;
+    if (scheduled.running) {
+      this.ctx.logger.app.warn(`[Scheduler] skip "${name}" — still running`);
+      this.emit('expresto-server.scheduler.job.skipped', {
+        job: name,
+        reason: 'running',
+      });
+      return;
+    }
+    // leaderOnly optional prüfen (process-scope; für verteilte Locks LockProvider nutzen)
+    if (cfg.leaderOnly && this.leaderCheck) {
+      const ok = await Promise.resolve(this.leaderCheck());
+      if (!ok) {
+        this.ctx.logger.app.debug(`[Scheduler] skip "${name}" — not leader`);
+        this.emit('expresto-server.scheduler.job.skipped', {
+          job: name,
+          reason: 'not_leader',
+        });
+        return;
+      }
+    }
+    scheduled.running = true;
+    try {
+      await this.executeWithRetry(scheduled);
+    } finally {
+      scheduled.running = false;
+    }
+  }
+
+  /**
+   * Führt den Job mit maximal 1 + `retry` Versuchen aus. Ein Timeout gilt pro
+   * Versuch; der Reentrancy-Guard wird dadurch frei, dass der Versuch nach
+   * Ablauf des Timeouts als gescheitert gilt, auch wenn der Job-Promise noch läuft.
+   */
+  private async executeWithRetry(scheduled: Scheduled): Promise<void> {
+    const { name, cfg } = scheduled;
+    const maxAttempts = 1 + Math.max(0, cfg.retry ?? 0);
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      this.ctx.logger.app.info(`[Scheduler] start "${name}"`);
+      this.emit('expresto-server.scheduler.job.start', {
+        job: name,
+        attempt,
+        maxAttempts,
+      });
+      const started = Date.now();
+      try {
+        await this.runAttempt(scheduled);
+        const dur = Date.now() - started;
+        this.ctx.logger.app.info(`[Scheduler] done "${name}" in ${dur}ms`);
+        this.emit('expresto-server.scheduler.job.success', {
+          job: name,
+          durationMs: dur,
+          attempt,
+          maxAttempts,
+          attempts: attempt,
+        });
+        return;
+      } catch (err) {
+        const dur = Date.now() - started;
+        const cause: 'timeout' | 'error' = err instanceof JobTimeoutError ? 'timeout' : 'error';
+        if (cause === 'timeout') {
+          this.ctx.logger.app.error(
+            `[Scheduler] timeout in "${name}" after ${cfg.timeout}ms (attempt ${attempt}/${maxAttempts})`
+          );
+          this.emit('expresto-server.scheduler.job.timeout', {
+            job: name,
+            attempt,
+            maxAttempts,
+            timeoutMs: cfg.timeout,
+            durationMs: dur,
+          });
+        } else {
+          this.ctx.logger.app.error(`[Scheduler] error in "${name}"`, err);
+        }
+
+        if (attempt < maxAttempts) {
+          const delayMs = computeBackoffDelay(cfg.backoff, attempt);
+          this.ctx.logger.app.warn(
+            `[Scheduler] retry "${name}" attempt ${attempt + 1}/${maxAttempts} in ${delayMs}ms`
+          );
+          this.emit('expresto-server.scheduler.job.retry', {
+            job: name,
+            attempt,
+            nextAttempt: attempt + 1,
+            maxAttempts,
+            delayMs,
+            cause,
+            error: serializeError(err),
+          });
+          if (delayMs > 0) {
+            await sleep(delayMs);
+          }
+          continue;
+        }
+
+        this.ctx.logger.app.error(
+          `[Scheduler] giving up on "${name}" after ${attempt} attempt(s)`
+        );
+        this.emit('expresto-server.scheduler.job.error', {
+          job: name,
+          durationMs: dur,
+          error: serializeError(err),
+          attempt,
+          maxAttempts,
+          attempts: attempt,
+          exhausted: maxAttempts > 1,
+          cause,
+        });
+      }
+    }
+  }
+
+  /** Ein einzelner Job-Versuch, optional durch `cfg.timeout` begrenzt. */
+  private async runAttempt(scheduled: Scheduled): Promise<void> {
+    const { name, cfg } = scheduled;
+    const running = Promise.resolve().then(() => scheduled.module.run(this.ctx, cfg.options));
+    // Nach einem Timeout darf der noch laufende Promise kein unhandled rejection erzeugen.
+    running.catch(() => undefined);
+
+    if (!cfg.timeout) {
+      await running;
+      return;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        running,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new JobTimeoutError(name, cfg.timeout!)), cfg.timeout);
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   /** Einmaliger Delay-Job (ohne Cron) — sinnvoll für kleine Verzögerungen */
