@@ -113,6 +113,22 @@ Registry inventory for ops:
 - Service instances are never serialized: instance fields (credentials,
   connection strings, payloads) cannot leak through this endpoint.
 
+## `GET /__config`
+
+Returns the active configuration with secret values redacted. The handler
+reads the same source as every other ops handler: `app.locals.config`, the
+configuration the runtime resolved for this app. The `initConfig` singleton
+is only a fallback for standalone `opsController` mounts.
+
+This works for both configuration handover styles: a config file path or an
+`AppConfig` object passed to `createServer()`. `createServer(config)` with
+an object never initializes the singleton, and `/__config` used to answer
+500 there while the other ops endpoints worked; since EXPSTO-F2 both
+handover styles behave identically and no config file path is required for
+`/__config`. If neither source exists the endpoint answers 500 instead of
+an empty body. Consumers that need the singleton for their own `lib/config`
+usage can initialize it explicitly via the exported `initConfig()`.
+
 ## `GET|PUT /__loglevel`
 
 Runtime log levels of the two framework categories:
@@ -135,7 +151,8 @@ PUT  /api/__loglevel  { "level": "debug" }  ->  { "application": "DEBUG", "acces
 ## Redaction Rules
 
 - `/__config` masks every key matching `secret|password|token|key` and all
-  values under `auth.basic.users`.
+  values under `auth.basic.users`. Redaction is identical for both config
+  handover styles (file path or `AppConfig` object).
 - `/__health` and `/__services` never serialize service instances; they
   expose only registry metadata plus owner-authored `detail` strings.
   `detail` must never contain secrets — the service author owns that text.
@@ -155,4 +172,4 @@ Every ops read emits an event (`expresto-server.ops.health_read`,
 `ops.loglevel_error`, plus `*_error` variants); see the
 [event catalog](./event-catalog.md).
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-24_

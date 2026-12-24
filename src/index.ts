@@ -52,6 +52,10 @@ export type {
   WebsocketConfig,
   WebsocketRateLimitConfig,
 } from './lib/config';
+// EXPSTO-F2: expose initConfig so object-based bootstraps can initialize the
+// config singleton explicitly (e.g. for standalone ops mounts or lib/config
+// consumers); createServer(path) keeps doing it implicitly.
+export { initConfig } from './lib/config';
 export { EventBus, createEventPayload } from './lib/events';
 export type {
   AnyEventHandler,

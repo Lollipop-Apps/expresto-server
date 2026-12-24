@@ -135,7 +135,8 @@ function getServices(req: express.Request): ServicesLike | undefined {
 /**
  * Retrieve an optional config object from `app.locals`.
  *
- * Used only to resolve configured log file paths.
+ * Used to resolve configured log file paths and as the primary config
+ * source for `/__config` (singleton as fallback, EXPSTO-F2).
  */
 function getConfig(req: express.Request): ConfigLike | undefined {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -431,13 +432,17 @@ opsController.get('/__routes', (req, res) => {
  * The implementation uses a local path-aware `redact()` helper which masks
  * secret-like keys and special cases such as `auth.basic.users`.
  *
+ * Config source (EXPSTO-F2): prefer `app.locals.config` like every other ops
+ * handler, so object-based `createServer(config)` bootstraps work without a
+ * config singleton; fall back to the singleton for standalone mounts.
+ *
  * Emits:
  * - expresto-server.ops.config_read on success
  * - expresto-server.ops.config_error on failure
  */
 opsController.get('/__config', (req, res) => {
   try {
-    const cfg = redact(getLoadedConfig());
+    const cfg = redact(getConfig(req) ?? getLoadedConfig());
 
     getEventBus(req)?.emit(
       'expresto-server.ops.config_read',
