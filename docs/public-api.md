@@ -18,6 +18,7 @@ v1.x.
 Stable runtime bootstrap:
 
 - `createServer`
+- `initConfig`
 - `ExprestoRuntime` type
 
 Stable hook API:
@@ -31,10 +32,12 @@ Stable event API:
 
 - `EventBus`
 - `createEventPayload`
+- `AnyEventHandler` type
 - `EventBusOptions` type
 - `EventHandler` type
+- `ListenerErrorPayload` type
 - `StableEventBus` type
-- related EventBus payload types
+- `StandardEventPayload` type
 
 Stable service API:
 
@@ -221,6 +224,35 @@ Cluster note:
 - `cluster.enabled` is therefore a supported config field, but not a new
   package-root function
 
+### `initConfig(configPath)`
+
+Initializes and validates the framework configuration singleton once at
+startup from a JSON config file path:
+
+```ts
+import { initConfig } from 'expresto-server';
+
+await initConfig('./middleware.config.json');
+```
+
+Behavior rules:
+
+- `createServer()` with a config file path initializes the singleton
+  internally; an explicit call before it is allowed but not required
+- `createServer()` with an `AppConfig` object deliberately does not
+  initialize the singleton (EXPSTO-F2); both handover styles still behave
+  identically on the ops endpoints
+- explicit `initConfig()` is the supported way to bootstrap the singleton
+  ahead of `createServer()` or without one: standalone `opsController`
+  mounts resolve `GET /__config` through the singleton fallback, and
+  consumers with their own `lib/config` usage can rely on the same
+  validated config the runtime would load
+- an invalid config file fails the call; validation runs during
+  initialization, not lazily
+
+For the `/__config` singleton fallback semantics, see
+[Operations](./operations.md#get--config).
+
 ## Hook API
 
 Stable hook exports:
@@ -322,11 +354,12 @@ Stable `EventBus` methods:
 | `emitAsync(event, payload)` | Emit and await all handlers                           |
 
 A listener that throws produces an `expresto-server.eventbus.listener_error`
-event (see `EventBus.LISTENER_ERROR_EVENT` and
-[event-catalog.md](./event-catalog.md)).
+event (see `EventBus.LISTENER_ERROR_EVENT`, payload type
+`ListenerErrorPayload`, and [event-catalog.md](./event-catalog.md)).
 
 `createEventPayload(source, context)` builds the standard payload shape used by
-framework events.
+framework events (type `StandardEventPayload`). `AnyEventHandler` is the
+handler type accepted by `onAny()` and `onNamespace()`.
 
 Example:
 
@@ -685,4 +718,4 @@ release:
 If one of these areas becomes supported later, it should first be added to this
 document and to the versioning policy.
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-24_
