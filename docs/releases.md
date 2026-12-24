@@ -314,7 +314,7 @@ Stable release gate:
 
 ## 1.4.0-beta
 
-Status: published to npm on 2026-12-24
+Status: published to npm on 2026-12-23 23:22 UTC
 
 Goal: make everything merged into `main` after `1.1.0-beta.1` installable as
 the next prerelease. Because this tree carries the tentative `1.3.0` and
@@ -352,7 +352,7 @@ Release gate:
 
 - full test suite, lint, and build green
 - example app smoke script green against the packed package
-- [x] published: `1.4.0-beta` on npm on 2026-12-24 (2FA staged publishing,
+- [x] published: `1.4.0-beta` on npm on 2026-12-23 23:22 UTC (2FA staged publishing,
   approved same day) on the `latest` dist-tag; the example app installed from
   the registry passes its smoke end to end (35 checks, HTTP + WebSocket)
 
@@ -405,8 +405,8 @@ Release gate:
 - `1.1.0`: stable release target for Packages 2 and 3
 - `1.2.0`: Package 1 example project plus example refresh
 - `1.3.0`: Package 5 plus example refresh
-- `1.4.0-beta`: prerelease carrying Packages 5 and 6 plus security hooks, WebSocket rate limiting, and structured logging (published to npm on 2026-12-24)
-- `1.4.0-beta.1`: fix-only follow-up prerelease carrying F1 shutdown hygiene, F2 `/__config` object-bootstrap fallback, and the N1 tsconfig fix (staged for npm publish on `latest`)
+- `1.4.0-beta`: prerelease carrying Packages 5 and 6 plus security hooks, WebSocket rate limiting, and structured logging (published to npm on 2026-12-23 23:22 UTC)
+- `1.4.0-beta.1`: follow-up prerelease carrying F1 shutdown hygiene, F2 `/__config` object-bootstrap fallback, the N1 tsconfig fix, and the 2026-12-24 security chain (staged for npm publish on `latest`)
 - `1.4.0`: Package 6 plus example refresh
 
 _Last updated: 2026-12-24_
