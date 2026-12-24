@@ -29,7 +29,7 @@ vi.mock('../../src/lib/config', () => {
   };
 });
 
-async function createApp(): Promise<Express> {
+async function createApp(options?: { configLocal?: boolean }): Promise<Express> {
   const mod = await import('../../src/core/ops/ops-controller.js');
   const opsController = mod.opsController;
 
@@ -51,7 +51,9 @@ async function createApp(): Promise<Express> {
   );
 
   const app = express();
-  app.locals.config = { log: { application: appLog, access: accessLog } };
+  if (options?.configLocal !== false) {
+    app.locals.config = { log: { application: appLog, access: accessLog } };
+  }
   app.use('/api', opsController); // entspricht contextRoot
   return app;
 }
@@ -81,7 +83,9 @@ describe('Ops: __config endpoint', () => {
   let app: Express;
 
   beforeAll(async () => {
-    app = await createApp();
+    // EXPSTO-F2 priority: without app.locals.config the handler falls back
+    // to the config singleton (mocked above) - this exercises that fallback.
+    app = await createApp({ configLocal: false });
   });
 
   it('returns 200 and redacts secrets recursively', async () => {
