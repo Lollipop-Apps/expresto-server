@@ -1203,6 +1203,133 @@ The final route path is built from:
 
 Protected routes fail closed when the required auth mode is unavailable.
 
+## Handler Authoring Styles
+
+The contract only requires `handler` to be an Express-compatible function.
+Where and how you write that function is your choice. The five styles below
+are the same route expressed five ways, and they can be mixed freely inside a
+single `handlers` array. The loader never sees the difference.
+
+### 1. Inline arrow (baseline)
+
+The shape shown at the top of this page. Right choice for short, one-off
+handlers; anything longer than a few lines should move out.
+
+### 2. Named function declaration, passed by reference
+
+The `handlers` array becomes a table of contents, and `listUsers` is directly
+unit-testable without spinning up HTTP.
+
+```ts
+import type { ExtRequest, ExtResponse } from 'expresto-server';
+
+function listUsers(_req: ExtRequest, res: ExtResponse): void {
+  res.json([{ id: '1', name: 'Ada' }]);
+}
+
+export default {
+  route: '/users',
+  handlers: [
+    { method: 'get', path: '/', secure: 'jwt', handler: listUsers },
+  ],
+};
+```
+
+### 3. Arrow lambda in a const
+
+Same benefits as style 2 with lexical `this` from the surrounding scope.
+
+```ts
+import type { ExtRequest, ExtResponse } from 'expresto-server';
+
+const listUsers = (_req: ExtRequest, res: ExtResponse): void => {
+  res.json([{ id: '1', name: 'Ada' }]);
+};
+
+export default {
+  route: '/users',
+  handlers: [
+    { method: 'get', path: '/', secure: 'jwt', handler: listUsers },
+  ],
+};
+```
+
+### 4. Class with method references
+
+Group handlers that share state or dependencies (services, clients) behind a
+constructor. Pass arrow class fields as references so `this` stays bound; a
+plain method would need `ctrl.list.bind(ctrl)` or a constructor bind.
+
+```ts
+import type { ControllerDefinition, ExtRequest, ExtResponse } from 'expresto-server';
+
+class UserController {
+  constructor(private readonly origin: string) {}
+
+  list = (_req: ExtRequest, res: ExtResponse): void => {
+    res.json([{ id: '1', name: 'Ada', origin: this.origin }]);
+  };
+
+  create = (_req: ExtRequest, res: ExtResponse): void => {
+    res.status(201).json({ created: true, origin: this.origin });
+  };
+}
+
+const ctrl = new UserController('db');
+
+const controller: ControllerDefinition = {
+  route: '/users',
+  handlers: [
+    { method: 'get', path: '/', secure: 'jwt', handler: ctrl.list },
+    { method: 'post', path: '/', secure: 'jwt', handler: ctrl.create },
+  ],
+};
+
+export default controller;
+```
+
+### 5. Factory function with dependency injection
+
+Build the definition at registration time. Use this when handlers need
+collaborators that are not reachable through `req.app.locals` (see
+`docs/request-lifecycle.md`). `examples/task-api` applies it in
+`tasks.controller.ts`.
+
+```ts
+import type { ControllerDefinition, ExtRequest, ExtResponse } from 'expresto-server';
+
+function usersController(userService: { list(): unknown[] }): ControllerDefinition {
+  return {
+    route: '/users',
+    handlers: [
+      {
+        method: 'get',
+        path: '/',
+        secure: 'jwt',
+        handler: (_req: ExtRequest, res: ExtResponse) => {
+          res.json(userService.list());
+        },
+      },
+    ],
+  };
+}
+
+export default usersController({ list: () => [{ id: '1', name: 'Ada' }] });
+```
+
+### Which style when
+
+| Style | Use for |
+| --- | --- |
+| Inline arrow | One-liners, glue, throwaway routes |
+| Named function / lambda const | Reusable or unit-testable handlers, readable handlers list |
+| Class + method references | Several handlers sharing state or injected dependencies |
+| Factory | Dependencies known at registration time, controllers built per app |
+
+`examples/task-api` demonstrates the mix: `meta.controller.ts` (named
+function), `tasks.controller.ts` (factory), `admin.controller.ts` (class with
+method references).
+
 ## What Is Not Part of the Stable v1 Contract
 
 The controller loader currently also accepts an advanced `init(router, logger,
@@ -1211,7 +1338,7 @@ security)` form, but that signature is not part of the documented v1 contract.
 For package consumers, the recommended and supported authoring format is the
 default export object shown above.
 
-_Last updated: 2026-03-15_
+_Last updated: 2026-12-24_
 
 ---
 

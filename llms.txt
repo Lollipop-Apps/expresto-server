@@ -21,7 +21,7 @@
 - [Architecture overview](docs/architecture-overview.md): How createServer() assembles the runtime and which components exist. Read before non-trivial design decisions.
 - [Startup sequence](docs/startup-sequence.md): Exact ordering of plugin load, INITIALIZE/STARTUP hooks, controller mounting and listen. Read when code must run at a specific boot stage (hook listeners registered after createServer() are too late).
 - [Configuration](docs/configuration.md): Every middleware.config.json key, defaults, PORT/HOST env overrides, and the JSON schema. Read for any config question.
-- [Controllers](docs/controllers.md): File-based controller contract - route, handlers, per-route auth (none/jwt/basic), validation, and the module export shape rule (export default for ESM, export = for compiled CommonJS).
+- [Controllers](docs/controllers.md): File-based controller contract - route, handlers, per-route auth (none/jwt/basic), handler authoring styles (inline, named function, lambda, class method references, factory), and the module export shape rule (export default for ESM, export = for compiled CommonJS).
 - [Routing](docs/routing.md): How controller files map to URL paths and how the route registry resolves them. Read when a route 404s or path naming is unclear.
 - [Request lifecycle](docs/request-lifecycle.md): Middleware pipeline order per request (helmet, cors, rate limit, auth, controller, error handling). Read when middleware interaction or auth ordering matters.
 - [Security and auth](docs/security.md): JWT and Basic auth configuration, role checks, ops endpoint protection, secret handling. Read for anything touching auth.

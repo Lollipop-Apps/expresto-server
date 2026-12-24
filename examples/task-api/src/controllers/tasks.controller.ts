@@ -5,7 +5,10 @@ import type { TaskService } from '../services/task.service';
  * JWT-protected task routes (`secure: 'jwt'`).
  *
  * Framework services are reachable through `req.app.locals`
- * (`services`, `eventBus`, `config`) — see docs/request-lifecycle.md.
+ * (`services`, `eventBus`, `config`), see docs/request-lifecycle.md.
+ *
+ * Authoring style: factory function with dependency injection
+ * (docs/controllers.md, "Handler Authoring Styles").
  */
 function tasksController(): ControllerDefinition {
   return {
