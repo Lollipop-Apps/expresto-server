@@ -44,6 +44,7 @@
     "start:prod": "node ./dist/index.js ./middleware.config.prod.json",
     "lint": "eslint src --ext .ts",
     "security:floors": "node scripts/security-floors.mjs",
+    "pentest": "node scripts/pentest.mjs",
     "pretest": "node scripts/security-floors.mjs",
     "format": "prettier --write \"src/**/*.ts\"",
     "validate": "ts-node src/cli.ts",

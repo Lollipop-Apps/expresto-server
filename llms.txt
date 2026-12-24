@@ -39,6 +39,7 @@
 - [Ops endpoints](docs/operations.md): Operations surface under the context root - /__health with readiness/liveness and dependency status, /__services registry inventory, /__routes, /__config, /__logs, /__loglevel runtime log levels, auth policy, and redaction rules. Read for monitoring, probes, and fail-closed ops access.
 - [Metrics](docs/metrics.md): Built-in metrics endpoint and exposure format. Read for monitoring integration.
 - [Clustering](docs/clustering.md): Cluster mode config and constraints (what works clustered, what does not). Read before deploying multi-process.
+- [Security pentest gate](docs/security-pentest.md): Repeatable, headless penetration-test suite (npm run pentest) mapping checks B-H of the 2026 research digest to defensive assertions, with the findings register and n/a proofs.
 
 ### Reference
 
