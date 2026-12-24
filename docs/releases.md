@@ -356,6 +356,42 @@ Release gate:
   approved same day) on the `latest` dist-tag; the example app installed from
   the registry passes its smoke end to end (35 checks, HTTP + WebSocket)
 
+## 1.4.0-beta.1
+
+Status: staged for npm publish (pending 2FA staged approval)
+
+Goal: make the F1 shutdown fix, the F2 `/__config` object-bootstrap fallback,
+and the N1 tsconfig fix installable. `1.4.0-beta` was published on
+2026-12-23 23:22 UTC, before those fixes were merged into `main`, so the
+published artifact did not contain them and example apps - which must consume
+the published package only - still showed the defects. Numbered as a
+follow-up prerelease per the release rules (npm-compatible suffix);
+semver-greater than `1.4.0-beta`, published on the `latest` dist-tag.
+
+Release notes:
+
+- [1.4.0-beta.1](./release-notes/1.4.0-beta.1.md)
+
+Included feature set:
+
+- everything from `1.4.0-beta` (fix-only release, no new features)
+- shutdown hygiene: idempotent HTTP server close (no more
+  `ERR_SERVER_NOT_RUNNING` on SIGTERM with `websocket.enabled: true`) and
+  log4js flush before process exit so the shutdown tail lands in
+  `application.log` (F1)
+- ops `/__config` served from `app.locals.config` with singleton fallback,
+  so object-style `createServer()` bootstraps expose it like file-based
+  apps (F2)
+- build: `tests/tmp` excluded from the root `tsconfig.json`, removing the
+  declaration-emit race in example-app installs (N1)
+
+Release gate:
+
+- full test suite, lint, and docs check green
+- [ ] published: `1.4.0-beta.1` on npm on the `latest` dist-tag;
+  consumer-side fresh install passes the SIGTERM proof (exit 0, no
+  `ERR_SERVER_NOT_RUNNING`, complete log flush)
+
 ## Version Mapping Summary
 
 - `1.0.0-beta`: initial beta-foundation release
@@ -366,7 +402,8 @@ Release gate:
 - `1.1.0`: stable release target for Packages 2 and 3
 - `1.2.0`: Package 1 example project plus example refresh
 - `1.3.0`: Package 5 plus example refresh
-- `1.4.0-beta`: prerelease carrying Packages 5 and 6 plus security hooks, WebSocket rate limiting, and structured logging (staged for npm publish on `latest`)
+- `1.4.0-beta`: prerelease carrying Packages 5 and 6 plus security hooks, WebSocket rate limiting, and structured logging (published to npm on 2026-12-24)
+- `1.4.0-beta.1`: fix-only follow-up prerelease carrying F1 shutdown hygiene, F2 `/__config` object-bootstrap fallback, and the N1 tsconfig fix (staged for npm publish on `latest`)
 - `1.4.0`: Package 6 plus example refresh
 
 _Last updated: 2026-12-24_
