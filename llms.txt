@@ -2,7 +2,7 @@
 
 > Node.js/TypeScript middleware framework: file-based controllers with JWT/Basic auth, EventBus, lifecycle hooks, service registry, plugin system, cron scheduler, Socket.IO WebSocket, ops endpoints. Bootstrap via `createServer()`; the framework never calls `listen()` for you.
 
-- Package version: 1.4.0-beta.1 (see docs/releases.md for the release plan)
+- Package version: 1.4.0 (see docs/releases.md for the release plan)
 - Install: `npm install expresto-server`
 - Requires: Node.js >= 18, TypeScript recommended
 - Runnable reference app: [examples/task-api](examples/task-api/README.md)
@@ -65,6 +65,7 @@
 - [Release notes 1.1.0-beta](docs/release-notes/1.1.0-beta.md): Changes shipped in this prerelease or release.
 - [Release notes 1.4.0-beta](docs/release-notes/1.4.0-beta.md): Changes shipped in this prerelease or release.
 - [Release notes 1.4.0-beta.1](docs/release-notes/1.4.0-beta.1.md): Changes shipped in this prerelease or release.
+- [Release notes 1.4.0](docs/release-notes/1.4.0.md): Changes shipped in this prerelease or release.
 
 ## Optional (MCP, etc.)
 

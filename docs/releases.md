@@ -291,26 +291,50 @@ Stable release gate:
 
 ## 1.4.0
 
-Status: tentative
+Status: staged for npm publish (pending 2FA staged approval)
 
-Goal: improve production operations, diagnostics, and health reporting.
+Goal: first stable release: production operations, diagnostics, and health
+reporting on a hardened, pentest-gated security surface.
+
+Release notes:
+
+- [1.4.0](./release-notes/1.4.0.md)
 
 Roadmap scope:
 
 - Package 6 from [roadmap.md](./roadmap.md)
-- example project refresh for the new stable feature set
+- example project refresh for the stable feature set (EX1-EX7)
+- security chain 2026-12-24 (dependency floors, penetration-test gate,
+  F4/E7 hardening)
 
-Planned feature set:
+Included feature set:
 
-- richer health and dependency reporting
-- more mature ops controls and diagnostics
-- stable operational documentation for the supported endpoint surface
+- everything shipped in `1.4.0-beta`, plus:
+- shutdown hygiene (F1), `/__config` object-bootstrap fallback (F2),
+  tsconfig `tests/tmp` exclusion (N1)
+- dependency floors with a mechanical install/test-time gate, 43-check
+  pentest gate (red on torn-down defenses), socket-address-keyed WS
+  rate-limit buckets with opt-in `trustProxy`, `/__metrics` behind the
+  `ops.secure` pipeline
 
 Stable release gate:
 
-- ops and health contracts are documented
-- operational behavior remains fail-closed where required
-- example project demonstrates the supported operational setup
+- [x] example project covers the full supported feature set (scheduler,
+  registry lifecycle, ops/health endpoints, security hooks, WS rate limiting,
+  structured logging, Socket.IO runtime API)
+- [x] example project consumes the published package from npm
+- [x] ops and health contracts are documented
+- [x] operational behavior remains fail-closed where required (pentest gate
+  43/43 GREEN)
+
+Publish checklist:
+
+- [ ] published: `1.4.0` on npm on the `latest` dist-tag; consumer-side
+  fresh install passes the SIGTERM proof (exit 0, no
+  `ERR_SERVER_NOT_RUNNING`, complete log flush) and the `/__metrics`
+  credential proof (401 without, 200 with ops credentials)
+- [ ] examples: remove the EX5 config-snapshot workaround now that F2 ships
+  in the published package (tracked as follow-up card)
 
 ## 1.4.0-beta
 
@@ -358,7 +382,7 @@ Release gate:
 
 ## 1.4.0-beta.1
 
-Status: staged for npm publish (pending 2FA staged approval)
+Status: not published; content shipped directly as `1.4.0` stable
 
 Goal: make the F1 shutdown fix, the F2 `/__config` object-bootstrap fallback,
 and the N1 tsconfig fix installable, and carry the 2026-12-24 security chain
@@ -391,9 +415,8 @@ Included feature set:
 Release gate:
 
 - full test suite, lint, and docs check green
-- [ ] published: `1.4.0-beta.1` on npm on the `latest` dist-tag;
-  consumer-side fresh install passes the SIGTERM proof (exit 0, no
-  `ERR_SERVER_NOT_RUNNING`, complete log flush)
+- [x] not published: superseded by `1.4.0` stable (owner decision 2026-12-24,
+  content shipped directly as `1.4.0`)
 
 ## Version Mapping Summary
 
@@ -406,7 +429,7 @@ Release gate:
 - `1.2.0`: Package 1 example project plus example refresh
 - `1.3.0`: Package 5 plus example refresh
 - `1.4.0-beta`: prerelease carrying Packages 5 and 6 plus security hooks, WebSocket rate limiting, and structured logging (published to npm on 2026-12-23 23:22 UTC)
-- `1.4.0-beta.1`: follow-up prerelease carrying F1 shutdown hygiene, F2 `/__config` object-bootstrap fallback, the N1 tsconfig fix, and the 2026-12-24 security chain (staged for npm publish on `latest`)
-- `1.4.0`: Package 6 plus example refresh
+- `1.4.0-beta.1`: follow-up prerelease carrying F1 shutdown hygiene, F2 `/__config` object-bootstrap fallback, the N1 tsconfig fix, and the 2026-12-24 security chain (staged, never published; content shipped directly as `1.4.0`)
+- `1.4.0`: first stable release: Packages 5 and 6, example refresh, F1/F2/N1 fixes, and the 2026-12-24 security chain (staged for npm publish on `latest`)
 
 _Last updated: 2026-12-24_
