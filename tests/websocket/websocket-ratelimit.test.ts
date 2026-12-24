@@ -3,6 +3,8 @@ import { WebSocketManager } from '../../src/lib/websocket/websocket-manager';
 import {
   IpConnectionTracker,
   MessageWindow,
+  normalizeIp,
+  parseProxyTrust,
   resolveClientIp,
 } from '../../src/lib/websocket/rate-limit';
 import type { AppConfig, WebsocketRateLimitConfig } from '../../src/lib/config';
@@ -115,19 +117,105 @@ describe('MessageWindow', () => {
   });
 });
 
-// --- Unit: resolveClientIp ----------------------------------------------
+// --- Unit: resolveClientIp + parseProxyTrust (EXPSTO-HARDEN F4) ----------
 
-describe('resolveClientIp', () => {
-  it('prefers the first x-forwarded-for entry', () => {
-    const socket = {
-      handshake: { headers: { 'x-forwarded-for': ' 203.0.113.7, 10.0.0.1 ' }, address: '10.0.0.1' },
-    } as any;
-    expect(resolveClientIp(socket)).toBe('203.0.113.7');
+describe('normalizeIp', () => {
+  it('unmaps IPv4-mapped IPv6 and drops zone ids', () => {
+    expect(normalizeIp('::ffff:10.0.0.2')).toBe('10.0.0.2');
+    expect(normalizeIp(' fe80::1%eth0 ')).toBe('fe80::1');
+    expect(normalizeIp('203.0.113.7')).toBe('203.0.113.7');
+  });
+});
+
+describe('parseProxyTrust', () => {
+  it('matches exact IPs (with normalization)', () => {
+    const trust = parseProxyTrust(['10.0.0.1']);
+    expect(trust('::ffff:10.0.0.1')).toBe(true);
+    expect(trust('10.0.0.2')).toBe(false);
   });
 
-  it('falls back to the socket address', () => {
-    const socket = { handshake: { headers: {}, address: '::ffff:10.0.0.2' } } as any;
-    expect(resolveClientIp(socket)).toBe('::ffff:10.0.0.2');
+  it('matches IPv4 and IPv6 CIDRs on bit boundaries', () => {
+    const trust = parseProxyTrust(['10.0.0.0/8', 'fe80::/10']);
+    expect(trust('10.255.255.255')).toBe(true);
+    expect(trust('11.0.0.1')).toBe(false);
+    expect(trust('fe80::5')).toBe(true);
+    expect(trust('fec0::1')).toBe(false);
+  });
+
+  it('matches /12 and non-octet prefixes correctly', () => {
+    const trust = parseProxyTrust(['172.16.0.0/12', '192.168.1.128/25']);
+    expect(trust('172.16.0.1')).toBe(true);
+    expect(trust('172.31.255.255')).toBe(true);
+    expect(trust('172.32.0.0')).toBe(false);
+    expect(trust('192.168.1.200')).toBe(true);
+    expect(trust('192.168.1.100')).toBe(false);
+  });
+
+  it('expands named groups loopback/linklocal/private', () => {
+    const loopback = parseProxyTrust(['loopback']);
+    expect(loopback('127.0.0.1')).toBe(true);
+    expect(loopback('::1')).toBe(true);
+    expect(loopback('128.0.0.1')).toBe(false);
+    const privateNet = parseProxyTrust(['private']);
+    expect(privateNet('192.168.7.7')).toBe(true);
+    expect(privateNet('fc12::1')).toBe(true);
+    expect(privateNet('8.8.8.8')).toBe(false);
+  });
+
+  it('rejects malformed entries fail-fast', () => {
+    expect(() => parseProxyTrust(['not-an-ip'])).toThrow(/trustProxy/);
+    expect(() => parseProxyTrust([''])).toThrow(/trustProxy/);
+    expect(() => parseProxyTrust(['10.0.0.0/abc'])).toThrow(/CIDR/);
+    expect(() => parseProxyTrust(['10.0.0.0/33'])).toThrow(/CIDR/);
+    expect(() => parseProxyTrust(['256.1.1.1'])).toThrow(/trustProxy/);
+  });
+});
+
+describe('resolveClientIp', () => {
+  it('keys on the socket address and ignores x-forwarded-for by default (F4)', () => {
+    const socket = {
+      handshake: { headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }, address: '10.0.0.1' },
+    } as any;
+    expect(resolveClientIp(socket)).toBe('10.0.0.1');
+  });
+
+  it('normalizes the socket address and falls back to unknown', () => {
+    const mapped = { handshake: { headers: {}, address: '::ffff:10.0.0.2' } } as any;
+    expect(resolveClientIp(mapped)).toBe('10.0.0.2');
+    const missing = { handshake: { headers: {}, address: '' } } as any;
+    expect(resolveClientIp(missing)).toBe('unknown');
+  });
+
+  it('ignores XFF entirely when the direct peer is not trusted', () => {
+    const trust = parseProxyTrust(['loopback']);
+    const socket = {
+      handshake: { headers: { 'x-forwarded-for': '203.0.113.7' }, address: '203.0.113.5' },
+    } as any;
+    expect(resolveClientIp(socket, trust)).toBe('203.0.113.5');
+  });
+
+  it('walks the chain right-to-left and stops at the first untrusted hop', () => {
+    const trust = parseProxyTrust(['10.0.0.0/8']);
+    const socket = {
+      handshake: { headers: { 'x-forwarded-for': '203.0.113.7, 10.0.0.1' }, address: '10.0.0.2' },
+    } as any;
+    expect(resolveClientIp(socket, trust)).toBe('203.0.113.7');
+  });
+
+  it('uses the leftmost claim when every hop is trusted', () => {
+    const trust = parseProxyTrust(['10.0.0.0/8']);
+    const socket = {
+      handshake: { headers: { 'x-forwarded-for': '10.1.1.1, 10.2.2.2' }, address: '10.0.0.2' },
+    } as any;
+    expect(resolveClientIp(socket, trust)).toBe('10.1.1.1');
+  });
+
+  it('falls back to the socket address on an empty/blank XFF header', () => {
+    const trust = parseProxyTrust(['loopback']);
+    const blank = { handshake: { headers: { 'x-forwarded-for': '  ' }, address: '::1' } } as any;
+    expect(resolveClientIp(blank, trust)).toBe('::1');
+    const commaOnly = { handshake: { headers: { 'x-forwarded-for': ',,' }, address: '::1' } } as any;
+    expect(resolveClientIp(commaOnly, trust)).toBe('::1');
   });
 });
 
@@ -427,11 +515,28 @@ describe('WebSocketManager rate limiting', () => {
     expect(next.mock.calls[0][0].message).toBe('Forbidden');
   });
 
-  it('x-forwarded-for groups connections per original client', async () => {
+  it('x-forwarded-for is ignored by default: rotated XFF cannot mint fresh buckets (F4)', async () => {
     const { middleware } = buildManager({
       enabled: true,
       windowMs: 60_000,
       maxConnectionsPerIp: 1,
+    });
+
+    // Same socket peer, rotated XFF claims: without a trustProxy opt-in the
+    // bucket stays keyed on the socket address, so the 2nd handshake is
+    // rejected even though it claims a different client IP.
+    const one = await handshake(middleware, 'xff-1', { headers: { 'x-forwarded-for': '198.51.100.1' } });
+    expect(one.next).toHaveBeenCalledWith();
+    const two = await handshake(middleware, 'xff-2', { headers: { 'x-forwarded-for': '198.51.100.2' } });
+    expect(two.next.mock.calls[0][0].message).toBe('Too many connections');
+  });
+
+  it('x-forwarded-for groups connections per original client only with trustProxy opt-in', async () => {
+    const { middleware } = buildManager({
+      enabled: true,
+      windowMs: 60_000,
+      maxConnectionsPerIp: 1,
+      trustProxy: '10.0.0.1',
     });
 
     const viaProxy = (id: string, ip: string) =>
@@ -443,5 +548,15 @@ describe('WebSocketManager rate limiting', () => {
     expect(two.next.mock.calls[0][0].message).toBe('Too many connections');
     const other = await viaProxy('xff-3', '198.51.100.2');
     expect(other.next).toHaveBeenCalledWith();
+  });
+
+  it('malformed trustProxy entries abort manager construction fail-fast', () => {
+    expect(() =>
+      buildManager({
+        enabled: true,
+        maxConnectionsPerIp: 1,
+        trustProxy: ['not-a-proxy'],
+      })
+    ).toThrow(/trustProxy/);
   });
 });

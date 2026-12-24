@@ -417,6 +417,23 @@
               "type": "integer",
               "minimum": 1
             },
+            "trustProxy": {
+              "description": "Opt-in x-forwarded-for trust for the per-IP connection bucket: named groups (loopback, linklocal, private), exact IPs or CIDRs. Never a boolean; unset (default) keys the bucket on the socket address and ignores the header.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1
+                }
+              ]
+            },
             "action": {
               "type": "string",
               "enum": [

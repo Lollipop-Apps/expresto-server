@@ -95,6 +95,7 @@ existing deployments keep their exact behavior (see ADR-015).
 | `rateLimit.windowMs`                      | Fixed window shared by both limit dimensions. Default `60000`                                 |
 | `rateLimit.maxMessagesPerSocket`          | Max inbound messages per socket per window. Unset means unlimited                             |
 | `rateLimit.maxConnectionsPerIp`           | Max concurrent authenticated connections per client IP. Unset means unlimited                 |
+| `rateLimit.trustProxy`                    | Opt-in `x-forwarded-for` trust for the per-IP bucket: named group, IP or CIDR (string or array). Unset (default) ignores the header |
 | `rateLimit.action`                        | `disconnect` (default) or `drop`; applies to the message scope                                |
 
 Semantics:
@@ -118,14 +119,19 @@ Semantics:
   window per socket (edge-triggered), never per dropped message.
 - Reserved lifecycle events (`connect`, `disconnect`, `disconnecting`,
   `error`) do not count as messages.
-- The client IP is the first `x-forwarded-for` entry when present, otherwise
-  the socket address. Behind a proxy, normalize `x-forwarded-for` at the
-  proxy. Trust model (ADR-015): without a proxy in front, that header is
-  client-supplied and spoofable, so `maxConnectionsPerIp` can be evaded by
-  sending distinct `x-forwarded-for` values; the limit assumes the
-  documented reverse-proxy deployment. The per-socket message scope is
-  unaffected. A `trustProxy`-style opt-in that ignores the header when no
-  proxy is configured is a future option, not implemented.
+- The bucket key is the **socket address** (normalized: IPv4-mapped IPv6
+  unmapped, zone ids dropped). `x-forwarded-for` is client-written and
+  spoofable, so it never influences the bucket by default: rotating the
+  header cannot mint fresh buckets (EXPSTO-HARDEN F4, proven by the
+  pentest gate). Operators behind a real reverse proxy opt in with
+  `rateLimit.trustProxy`: a named group (`loopback`, `linklocal`,
+  `private`), an exact IP, a CIDR, or an array of these - mirroring the
+  express proxy-trust value vocabulary, but never a boolean `true`
+  (trusting "everyone" defeats the bucket). When set, the XFF chain is
+  walked right-to-left from the socket peer (proxy-addr algorithm): the
+  header is ignored unless the direct peer is a named proxy, and the
+  first untrusted hop becomes the bucket key. Malformed entries abort
+  startup (fail-fast). The per-socket message scope is unaffected.
 - Counters are per process. This matches the supported runtime, which
   rejects `websocket.enabled` together with `cluster.enabled`.
 

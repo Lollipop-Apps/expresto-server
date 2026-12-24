@@ -8,7 +8,13 @@ import { sanitizeRequestId } from '../request-context';
 import { resolveHmacAlg, verifyToken, type SupportedHmacAlg } from '../security/jwt';
 import { assertJwtAuthConfigured } from '../security/runtime-config';
 import type { ServiceRegistry } from '../services/service-registry';
-import { IpConnectionTracker, MessageWindow, resolveClientIp } from './rate-limit';
+import {
+  IpConnectionTracker,
+  MessageWindow,
+  parseProxyTrust,
+  resolveClientIp,
+  type ProxyTrust,
+} from './rate-limit';
 
 /** Default fixed window for both limit dimensions: 60 seconds. */
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
@@ -20,6 +26,8 @@ interface ResolvedRateLimit {
   action: 'disconnect' | 'drop';
   maxMessagesPerSocket?: number;
   maxConnectionsPerIp?: number;
+  /** Compiled `trustProxy` opt-in; undefined means "bucket on socket address". */
+  trustProxy?: ProxyTrust;
 }
 
 /** Per-socket rate limit bookkeeping attached to `socket.data.rl`. */
@@ -122,6 +130,17 @@ export class WebSocketManager {
       maxMessagesPerSocket: cfg?.maxMessagesPerSocket,
       maxConnectionsPerIp: cfg?.maxConnectionsPerIp,
     };
+    if (cfg?.trustProxy !== undefined) {
+      const entries = Array.isArray(cfg.trustProxy) ? cfg.trustProxy : [cfg.trustProxy];
+      try {
+        resolved.trustProxy = parseProxyTrust(entries);
+      } catch (err) {
+        // Fail-fast: a malformed trust list must abort startup, never be
+        // silently downgraded to "ignore the header" (F4 trust semantics).
+        const message = err instanceof Error ? err.message : String(err);
+        throw new Error(`Invalid websocket.rateLimit.trustProxy configuration: ${message}`);
+      }
+    }
     if (resolved.enabled && resolved.maxMessagesPerSocket === undefined && resolved.maxConnectionsPerIp === undefined) {
       logger.app.warn(
         'WebSocket rate limiting is enabled but neither maxMessagesPerSocket nor maxConnectionsPerIp is configured; no limit will be enforced.'
@@ -193,7 +212,7 @@ export class WebSocketManager {
         // misleading invalid_token rejection (fail-closed, correct reason).
         if (this.rateLimit.enabled && this.rateLimit.maxConnectionsPerIp !== undefined) {
           try {
-            const ip = resolveClientIp(socket);
+            const ip = resolveClientIp(socket, this.rateLimit.trustProxy);
             const decision = this.ipTracker.tryAdmit(
               ip,
               socket.id,

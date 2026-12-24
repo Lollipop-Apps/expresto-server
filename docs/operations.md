@@ -32,7 +32,7 @@ client by grepping the returned `x-request-id` response header.
 
 ## Auth Policy (fail-closed)
 
-All ops endpoints except `/__metrics` share one policy configured via:
+All ops endpoints including `/__metrics` share one policy configured via:
 
 ```json
 {
@@ -48,8 +48,11 @@ All ops endpoints except `/__metrics` share one policy configured via:
   every ops route, including mutating ones.
 - In `NODE_ENV=production`, startup fails unless ops are disabled or
   protected (`basic`/`jwt`). Nothing is exposed without auth in production.
-- `/__metrics` is mounted outside `contextRoot` and is not covered by the
-  ops policy; protect it at the network/proxy layer or disable it.
+- `/__metrics` is mounted outside `contextRoot` but governed by the same
+  `ops.secure` policy (ADR-019): basic/jwt scrapes need the ops
+  credentials; with `ops.enabled: false` the endpoint follows the
+  (documented) `ops.secure` value - set `metrics.enabled: false` to drop
+  it entirely.
 
 ## `GET /__health`
 
