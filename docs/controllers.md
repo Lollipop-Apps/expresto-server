@@ -1,6 +1,6 @@
 ---
 title: Controllers
-description: File-based controller contract - route, handlers, per-route auth (none/jwt/basic), handler authoring styles (inline, named function, lambda, class method references, factory), and the module export shape rule (export default for ESM, export = for compiled CommonJS).
+description: File-based controller contract - route, handlers, per-route auth (none/jwt/basic), handler authoring styles (inline, named function, lambda, class method references, factory), sync vs. async handlers, and the module export shape rule (export default for ESM, export = for compiled CommonJS).
 group: Core Concepts
 order: 40
 full: true
@@ -203,6 +203,55 @@ export default usersController({ list: () => [{ id: '1', name: 'Ada' }] });
 `examples/task-api` demonstrates the mix: `meta.controller.ts` (named
 function), `tasks.controller.ts` (factory), `admin.controller.ts` (class with
 method references).
+
+## Sync vs. Async Handlers
+
+A handler is not `async` by convention. Declare it `async` only when it
+actually awaits something. `res.json()` is fire-and-forget, so a handler that
+only computes and responds has nothing to await and stays synchronous.
+
+Async when you await real work (services, I/O, downstream calls). This is the
+`meta.controller.ts` pattern from `examples/task-api`:
+
+```ts
+import type { ExtRequest, ExtResponse } from 'expresto-server';
+
+async function readMeta(req: ExtRequest, res: ExtResponse): Promise<void> {
+  const services = req.app.locals.services as { healthAll(): Promise<unknown> };
+  res.json({ health: await services.healthAll() });
+}
+
+export default {
+  route: '/meta',
+  handlers: [{ method: 'get', path: '/', secure: false, handler: readMeta }],
+};
+```
+
+Sync when there is nothing to await. Do not mark handlers `async`
+"for uniformity": it wraps every call in a needless promise and blurs which
+routes actually do asynchronous work.
+
+```ts
+import type { ExtRequest, ExtResponse } from 'expresto-server';
+
+function ping(_req: ExtRequest, res: ExtResponse): void {
+  res.json({ pong: true });
+}
+
+export default {
+  route: '/ping',
+  handlers: [{ method: 'get', path: '/', secure: false, handler: ping }],
+};
+```
+
+Error semantics are identical for both: the runtime is Express 5, which
+forwards rejected promises from async handlers to the framework error
+handler, so a rejection answers with the structured 500 envelope exactly
+like a synchronous throw. No `asyncHandler`-style wrapper is needed (the
+Express 4 workaround; expresto never exported one and removed the internal
+helper in 1.4.x). The examples app proves both paths live:
+`GET /api/demo/handler-styles/await` (awaits `ServiceRegistry.healthAll()`)
+and `GET /api/demo/handler-styles/reject` (rejection answered 500).
 
 ## What Is Not Part of the Stable v1 Contract
 

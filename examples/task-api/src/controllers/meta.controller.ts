@@ -12,7 +12,9 @@ import type {
  * statuses, aggregated health) so smoke checks can verify it over HTTP.
  *
  * Authoring style: named function reference
- * (docs/controllers.md, "Handler Authoring Styles").
+ * (docs/controllers.md, "Handler Authoring Styles"). `async` because it
+ * awaits the ServiceRegistry; sync handlers stay sync (see "Sync vs. Async
+ * Handlers").
  */
 async function readMeta(req: ExtRequest, res: ExtResponse): Promise<void> {
   const services = req.app.locals.services as ServiceRegistry | undefined;

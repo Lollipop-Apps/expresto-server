@@ -9,7 +9,8 @@ import type { TaskService } from '../services/task.service';
  * Authoring style: class with method references
  * (docs/controllers.md, "Handler Authoring Styles"). The arrow class fields
  * keep `this` bound, so `stats` is safe to pass by reference; a plain method
- * would need an explicit bind.
+ * would need an explicit bind. Sync by design: nothing to await
+ * (docs/controllers.md, "Sync vs. Async Handlers").
  */
 class AdminController {
   stats = (req: ExtRequest, res: ExtResponse): void => {
