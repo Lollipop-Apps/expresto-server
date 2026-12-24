@@ -1182,7 +1182,11 @@ Each entry in `handlers` supports:
 - `method`: `get`, `post`, `put`, `delete`, `patch`, or `options`
 - `path`: route path inside the controller route
 - `secure`: `false`, `true`, `'jwt'`, or `'basic'`
-- `handler`: Express-compatible request handler
+- `handler`: Express-compatible request handler. Sync and async are both
+  first-class: declare the handler `async` only when it awaits something.
+  No wrapper is needed for async handlers, because the runtime is Express 5,
+  which forwards rejected promises to the framework error handler (a
+  rejected async handler answers 500 like a synchronous throw).
 - `middlewares`: optional array of additional middleware handlers. They run
   inside the route chain **before** the security middleware (and therefore
   before authentication and the `SECURITY` hook pipeline) — do not rely on
