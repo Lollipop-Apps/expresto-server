@@ -291,7 +291,7 @@ Stable release gate:
 
 ## 1.4.0
 
-Status: staged for npm publish (pending 2FA staged approval)
+Status: published to npm on 2026-12-24 15:42 UTC
 
 Goal: first stable release: production operations, diagnostics, and health
 reporting on a hardened, pentest-gated security surface.
@@ -329,10 +329,12 @@ Stable release gate:
 
 Publish checklist:
 
-- [ ] published: `1.4.0` on npm on the `latest` dist-tag; consumer-side
-  fresh install passes the SIGTERM proof (exit 0, no
-  `ERR_SERVER_NOT_RUNNING`, complete log flush) and the `/__metrics`
-  credential proof (401 without, 200 with ops credentials)
+- [x] published: `1.4.0` on npm on the `latest` dist-tag on 2026-12-24
+  15:42 UTC (2FA staged publishing, stage id
+  a4b2d3a2-11ce-408f-b858-0d072397b402); consumer-side fresh install
+  passes the SIGTERM proof (exit 0, no `ERR_SERVER_NOT_RUNNING`, complete
+  log flush) and the `/__metrics` credential proof (401 without, 200 with
+  ops credentials)
 - [ ] examples: remove the EX5 config-snapshot workaround now that F2 ships
   in the published package (tracked as follow-up card)
 
@@ -430,6 +432,6 @@ Release gate:
 - `1.3.0`: Package 5 plus example refresh
 - `1.4.0-beta`: prerelease carrying Packages 5 and 6 plus security hooks, WebSocket rate limiting, and structured logging (published to npm on 2026-12-23 23:22 UTC)
 - `1.4.0-beta.1`: follow-up prerelease carrying F1 shutdown hygiene, F2 `/__config` object-bootstrap fallback, the N1 tsconfig fix, and the 2026-12-24 security chain (staged, never published; content shipped directly as `1.4.0`)
-- `1.4.0`: first stable release: Packages 5 and 6, example refresh, F1/F2/N1 fixes, and the 2026-12-24 security chain (staged for npm publish on `latest`)
+- `1.4.0`: first stable release: Packages 5 and 6, example refresh, F1/F2/N1 fixes, and the 2026-12-24 security chain (published to npm on 2026-12-24 15:42 UTC)
 
 _Last updated: 2026-12-24_
