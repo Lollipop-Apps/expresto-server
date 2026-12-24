@@ -867,6 +867,111 @@ recoverable (Giovanni review EXPSTO-3, N2).
 
 ---
 
+# ADR-018 — TypeScript 7 Deferral: Stay on 5.9 Until the Toolchain Catches Up
+
+## Context
+
+The EXPSTO-DEPS dependency refresh (24.12.2026) evaluated bumping
+TypeScript from 5.9.3 to 7.1.2, which is available in the default range.
+The bump was attempted and reverted after three empirically reproduced
+blockers (reproductions in the DEPS commit message of d048d58 and in the
+Giovanni review notes for EXPSTO-DEPS, section K7):
+
+1. TypeScript 7 ships without the legacy Compiler API. `ts-node` crashes
+   with `ts.sys` undefined, which takes down `npm run validate` and
+   `npm run start:dev` (both drive TypeScript through ts-node).
+2. tsup's DTS phase resolves through `rollup-plugin-dts`, which on a TS7
+   host requires the separate `@typescript/typescript6` compatibility
+   package - the build would carry a second, hidden TypeScript compiler.
+3. `@typescript-eslint` 8.77 (and its `ts-api-utils` dependency) enters an
+   `ERESOLVE` conflict against TS7, so the lint gate cannot run on the new
+   compiler either.
+
+A framework cannot gate releases on a compiler its own toolchain cannot
+load; a shadow-compat-package build would also violate the "one toolchain
+visible in package.json" principle.
+
+## Decision
+
+TypeScript stays on `^5.9.3`. The dependency floor gate
+(`scripts/security-floors.mjs`) does not pin a TS7 floor, and no
+`overrides`/`force` workarounds are introduced. This is a deferral, not a
+rejection: TypeScript itself is on a security floor of its own only where
+the compiler is shipped to users, which it is not (devDependency, no
+runtime surface).
+
+## Re-evaluation anchor
+
+Revisit at the beginning of 2027, once all three of
+`@typescript-eslint` (ts-api-utils lineage), `ts-node`, and tsup's DTS
+(`rollup-plugin-dts`) officially support TypeScript 7. Re-evaluation
+trigger: `npm view <pkg> peerDependencies` shows a TS7-compatible range for
+all three; then bump in a dedicated card with the full gate suite
+(`npm test`, `npm run lint`, `npm run build`, `npm run pentest`).
+
+## Consequences
+
+- `npm outdated` will keep showing `typescript 7.x` as `latest`; that line
+  is a known, documented deferral - do not "fix" it ad hoc.
+- Docs and examples stay valid unchanged; no public API is affected.
+- When the ecosystem catches up, the bump is expected to be mechanical:
+  this ADR records only the toolchain constraint, not any source-level
+  incompatibility (none was found in src/).
+
+---
+
+# ADR-019 — /__metrics Follows ops.secure: One Security Policy for the Ops Surface
+
+## Context
+
+The repeatable pentest gate (EXPSTO-PENTEST, 24.12.2026) recorded finding
+E7: `createPrometheusRouter()` was mounted at app level in `src/index.ts`
+before and independent of the ops-security chain, so `/__metrics` answered
+without credentials in **all** ops modes (proven: none=200 basic=200
+jwt=200). The Prometheus body enumerates route names and traffic shapes -
+exactly the information the `__ops` endpoints protect behind `ops.secure`
+(ADR-era decision recorded in docs/operations.md). Deployments had to
+firewall the path at the proxy, and the docs even stated the gap
+explicitly ("not covered by ops security settings").
+
+## Decision
+
+`/__metrics` is an ops endpoint and inherits the ops security policy
+verbatim. The mount resolves `getOpsSecurityMode(config)` (the same
+`ops.secure` source as `__ops`, docs/configuration.md) and, in mode
+`basic`/`jwt`, guards the endpoint path with the identical
+`security.createMiddleware(...)` pipeline - hooks included - before the
+Prometheus router. Mode `none` keeps the documented open default; the
+production startup guard (refusing ops-none in `NODE_ENV=production`)
+already refuses the same posture for metrics whenever ops are enabled.
+
+Deliberately **no** `metrics.secure` switch was introduced: a second knob
+with its own default invites policy drift between the ops endpoints and
+the metrics endpoint (open metrics behind protected ops, or vice versa).
+One surface, one policy source. The residual documented posture: with
+`ops.enabled: false` and `metrics.enabled: true`, the endpoint keeps
+serving under `ops.secure` (unset -> `none`); operators who disable ops
+but keep scrapes must set `ops.secure` or disable metrics. The pentest
+instance R deliberately lives in that configuration, so the gate proves
+the endpoint still boots there.
+
+## Consequences
+
+- Prometheus scrapers against basic/jwt deployments must present the ops
+  credentials (Basic auth header or Bearer token); anonymous scrapes get
+  401, forged tokens 403 - locked by `tests/ops/metrics-security.test.ts`.
+- The metrics *collection* middleware (`prometheusMiddleware`) stays
+  global and unguarded: it only records, never serves; the guard covers
+  the endpoint that reads the registry.
+- `docs/operations.md` and `docs/metrics.md` lose their "outside ops
+  security" carve-out; the pentest check E7 flipped to PASS without
+  touching its assertion.
+- If a future card wants per-endpoint granularity (`metrics.secure`), it
+  must re-open this ADR with a drift-prevention story, not just add the
+  flag.
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:

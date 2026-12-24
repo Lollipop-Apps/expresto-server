@@ -361,7 +361,9 @@ Release gate:
 Status: staged for npm publish (pending 2FA staged approval)
 
 Goal: make the F1 shutdown fix, the F2 `/__config` object-bootstrap fallback,
-and the N1 tsconfig fix installable. `1.4.0-beta` was published on
+and the N1 tsconfig fix installable, and carry the 2026-12-24 security chain
+(dependency floors, pentest gate, WS bucketing and `/__metrics` hardening
+with behavior changes, see release notes). `1.4.0-beta` was published on
 2026-12-23 23:22 UTC, before those fixes were merged into `main`, so the
 published artifact did not contain them and example apps - which must consume
 the published package only - still showed the defects. Numbered as a
@@ -374,7 +376,8 @@ Release notes:
 
 Included feature set:
 
-- everything from `1.4.0-beta` (fix-only release, no new features)
+- everything from `1.4.0-beta` plus the 2026-12-24 security chain
+  (no new features; two security behavior changes, see release notes)
 - shutdown hygiene: idempotent HTTP server close (no more
   `ERR_SERVER_NOT_RUNNING` on SIGTERM with `websocket.enabled: true`) and
   log4js flush before process exit so the shutdown tail lands in

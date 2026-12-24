@@ -34,7 +34,9 @@ Behavior:
 
 - `metrics.enabled` is opt-out, not opt-in
 - the endpoint is mounted outside `contextRoot`
-- the endpoint is not covered by ops security settings
+- the endpoint follows the ops security policy (`ops.secure`, ADR-019):
+  in mode `basic`/`jwt` scrapes need the ops credentials (401 without,
+  200 with), in mode `none` the documented open default stands
 - set `metrics.enabled: false` to disable the endpoint entirely
 
 Built-in Prometheus metrics include:

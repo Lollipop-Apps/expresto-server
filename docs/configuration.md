@@ -131,6 +131,7 @@ silently ignored.
 | `websocket.rateLimit.windowMs`     | Fixed window for both limit dimensions. Default `60000`                             |
 | `websocket.rateLimit.maxMessagesPerSocket` | Max inbound messages per socket per window (unset = unlimited)                |
 | `websocket.rateLimit.maxConnectionsPerIp`  | Max concurrent authenticated connections per client IP (unset = unlimited)    |
+| `websocket.rateLimit.trustProxy`   | Opt-in XFF trust for the per-IP bucket: named group/IP/CIDR or array (unset = socket address keys) |
 | `websocket.rateLimit.action`       | `"disconnect"` (default) or `"drop"` for message-scope violations                   |
 
 ## Structured Logging

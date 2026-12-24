@@ -45,6 +45,7 @@ const SOURCES = [
   'docs/operations.md',
   'docs/metrics.md',
   'docs/clustering.md',
+  'docs/security-pentest.md',
   'docs/plugin-system.md',
   'docs/public-api.md',
   'docs/framework-contracts.md',

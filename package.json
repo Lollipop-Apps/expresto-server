@@ -43,6 +43,9 @@
     "start:dev": "ts-node src/index.ts ./middleware.config.json",
     "start:prod": "node ./dist/index.js ./middleware.config.prod.json",
     "lint": "eslint src --ext .ts",
+    "security:floors": "node scripts/security-floors.mjs",
+    "pentest": "node scripts/pentest.mjs",
+    "pretest": "node scripts/security-floors.mjs",
     "format": "prettier --write \"src/**/*.ts\"",
     "validate": "ts-node src/cli.ts",
     "test": "vitest run",
@@ -62,7 +65,7 @@
     "cors": "^2.8.6",
     "express": "^5.2.1",
     "express-rate-limit": "^8.3.1",
-    "helmet": "^8.1.0",
+    "helmet": "^9.0.0",
     "jose": "^6.2.2",
     "log4js": "^6.9.1",
     "node-cron": "^4.2.1",
@@ -77,7 +80,7 @@
     "@types/supertest": "^7.2.0",
     "@typescript-eslint/eslint-plugin": "^8.57.2",
     "@typescript-eslint/parser": "^8.57.2",
-    "@vitest/coverage-v8": "^4.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^10.1.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.5",
@@ -85,9 +88,9 @@
     "prettier": "^3.8.1",
     "supertest": "^7.2.2",
     "ts-node": "^10.9.2",
-    "tsup": "^8.5.1",
+    "tsup": "^9.0.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.1"
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22.0.0"

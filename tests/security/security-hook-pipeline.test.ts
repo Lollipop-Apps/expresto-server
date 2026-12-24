@@ -99,7 +99,11 @@ async function runMiddleware(
       }
     };
     // A stopped pipeline never calls next(); resolve via timeout in that case.
-    setTimeout(() => finish(undefined, false), 50);
+    // The fallback must stay well above the slowest instrumented path: under
+    // full-suite coverage load the positive path can exceed 50 ms and used to
+    // lose this race (nextCalled=false flake). 2 s costs one negative test
+    // only and cannot race a path that is expected to call next().
+    setTimeout(() => finish(undefined, false), 2000);
     middleware(req as Request, res as Response, (err?: unknown) => {
       finish(err, true);
     });

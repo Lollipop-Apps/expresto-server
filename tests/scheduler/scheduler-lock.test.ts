@@ -1,10 +1,17 @@
-import * as cron from 'node-cron';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startScheduler } from '../../src/lib/scheduler/runtime';
 import { ServiceRegistry } from '../../src/lib/services/service-registry';
 import type { SchedulerLockProvider, SchedulerModule } from '../../src/lib/scheduler/types';
+import { stubCronSchedule, type ScheduledCallback } from '../helpers/cron-mock';
 
-type ScheduledCallback = () => void | Promise<void>;
+// node-cron >= 4.6 ist echtes ESM mit eingefrorenem Namespace; spyOn schlaegt
+// dort fehl, daher Modul-Mock (siehe tests/helpers/cron-mock.ts).
+const { cronSchedule } = vi.hoisted(() => ({ cronSchedule: vi.fn() }));
+vi.mock('node-cron', () => ({
+  __esModule: true,
+  default: { schedule: cronSchedule },
+  schedule: cronSchedule,
+}));
 
 function createCtx(schedulerConfig: Record<string, unknown>) {
   const emit = vi.fn();
@@ -30,17 +37,7 @@ function createCtx(schedulerConfig: Record<string, unknown>) {
 }
 
 function installCronMock(callbacks: ScheduledCallback[]) {
-  vi.spyOn(cron, 'schedule').mockImplementation(((_expression, cb) => {
-    callbacks.push(cb as ScheduledCallback);
-    return {
-      start: vi.fn(),
-      stop: vi.fn(),
-      destroy: vi.fn(),
-      getStatus: vi.fn(() => 'scheduled'),
-      now: vi.fn(),
-      addCallback: vi.fn(),
-    } as any;
-  }) as typeof cron.schedule);
+  stubCronSchedule(cronSchedule, callbacks);
 }
 
 function eventsOf(emit: ReturnType<typeof vi.fn>, eventName: string): any[] {
@@ -57,6 +54,7 @@ const leaderJobCfg = {
 };
 
 afterEach(() => {
+  cronSchedule.mockReset();
   vi.restoreAllMocks();
   delete process.env.FIXTURE_LEADER;
 });
