@@ -459,6 +459,32 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
   // —— Graceful shutdown and fatal handlers ——
   const SHUTDOWN_TIMEOUT_MS = 10_000;
   const SERVICE_SHUTDOWN_TIMEOUT_MS = 30_000;
+  const LOG_FLUSH_TIMEOUT_MS = 2_000;
+
+  /**
+   * Flushes and disconnects the log4js appenders, waiting for the shutdown
+   * callback so every log line emitted before the exit has actually reached
+   * the log files. A timeout ceiling keeps a hanging appender from blocking
+   * the process exit indefinitely.
+   */
+  const flushLoggers = (): Promise<void> =>
+    new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, LOG_FLUSH_TIMEOUT_MS);
+      try {
+        (log4js as Log4jsWithShutdown).shutdown?.(done);
+      } catch {
+        done();
+      }
+    });
 
   const shutdown = async (reason?: unknown) => {
     try {
@@ -490,28 +516,30 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
 
       if (runtimeServer) {
         logger.app.info('Shutting down HTTP server...');
-        try {
-          await new Promise<void>((resolve, reject) => {
-            runtimeServer!.close(err => (err ? reject(err) : resolve()));
-          });
-        } catch (err) {
-          logger.app.error('Error during HTTP server shutdown:', err);
+        if (runtimeServer.listening) {
+          try {
+            await new Promise<void>((resolve, reject) => {
+              runtimeServer!.close(err => (err ? reject(err) : resolve()));
+            });
+            logger.app.info('HTTP server closed');
+          } catch (err) {
+            logger.app.error('Error during HTTP server shutdown:', err);
+          }
+        } else {
+          // The shared HTTP server was already closed during an earlier
+          // shutdown step (socket.io's io.close() closes the HTTP server it
+          // is attached to). A second close() would surface
+          // ERR_SERVER_NOT_RUNNING as a spurious shutdown error.
+          logger.app.info('HTTP server closed (already closed by an earlier shutdown step)');
         }
       }
-      // flush log appenders
-      await new Promise<void>(resolve => {
-        try {
-          (log4js as Log4jsWithShutdown).shutdown?.(() => resolve());
-        } catch {
-          /* empty */
-        } finally {
-          resolve();
-        }
-      });
       logger.app.info('expresto-server shutdown complete.');
     } catch (e) {
       logger.app.error('Error during shutdown', e);
     } finally {
+      // Flush appenders as the very last step, after every shutdown line has
+      // been emitted, so they reach the log file before the process exits.
+      await flushLoggers();
       process.exit(0);
     }
   };

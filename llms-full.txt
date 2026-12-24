@@ -816,9 +816,17 @@ On `SIGINT`, `SIGTERM`, `uncaughtException`, or `unhandledRejection`:
 1. Scheduler shutdown begins.
 2. `LifecycleHook.SHUTDOWN` is emitted.
 3. All registered services are shut down through `ServiceRegistry.shutdownAll()`.
+   With WebSockets enabled this includes `WebSocketManager.shutdown()`, whose
+   `io.close()` also closes the shared HTTP server it is attached to.
 4. The HTTP server is closed if one was started through the runtime's
-   `app.listen()` (CLI bootstrap or embedding application alike).
-5. Log appenders are flushed.
+   `app.listen()` (CLI bootstrap or embedding application alike). The close is
+   idempotent: a server that no longer listens (e.g. already closed through
+   socket.io in step 3) is not closed a second time, so no spurious
+   `ERR_SERVER_NOT_RUNNING` error is logged.
+5. Log appenders are flushed as the very last step: the runtime waits for the
+   log4js shutdown callback so the shutdown lines above reach the log file
+   before the process exits, capped by a 2-second ceiling so a hanging
+   appender cannot block the exit.
 6. The process exits.
 
 Clustered CLI shutdown adds a primary-driven outer layer:
