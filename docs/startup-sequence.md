@@ -46,7 +46,9 @@ regardless of whether the CLI or the embedding application started it.
    `expresto-server.scheduler.disabled` and is a no-op).
 10. Emit `LifecycleHook.PRE_INIT`.
 11. Mount built-in middleware:
-    - Prometheus middleware and `/__metrics` when `metrics.enabled !== false`
+    - Prometheus middleware and `/__metrics` when `metrics.enabled !==
+    false`; in ops modes `basic`/`jwt` the endpoint is guarded by the same
+    security pipeline as `__ops` (ADR-019)
     - `express.json()`
     - `cors(...)` when `cors.enabled !== false`
     - `helmet(...)` when `helmet.enabled !== false`

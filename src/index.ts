@@ -332,6 +332,24 @@ export async function createServer(configInput: string | AppConfig): Promise<Exp
 
     if (metricsEnabled) {
       app.use(prometheusMiddleware());
+      // E7 (EXPSTO-HARDEN): /__metrics is part of the ops surface and follows
+      // the same ops.secure gate as the other ops endpoints (ADR-019). In
+      // mode none the documented open default stands; in basic/jwt the exact
+      // security pipeline of __ops guards the endpoint.
+      const metricsSecurityMode = getOpsSecurityMode(config);
+      const metricsEndpoint = config.metrics?.endpoint || '/__metrics';
+      if (metricsSecurityMode !== 'none') {
+        app.use(
+          metricsEndpoint,
+          security.createMiddleware({
+            mode: metricsSecurityMode,
+            controller: '__metrics',
+            fullPath: metricsEndpoint,
+            handlerPath: '__metrics',
+            method: 'GET',
+          })
+        );
+      }
       app.use(createPrometheusRouter(config, logger));
     }
 

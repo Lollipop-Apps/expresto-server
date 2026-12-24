@@ -85,6 +85,15 @@ export interface WebsocketRateLimitConfig {
   maxConnectionsPerIp?: number;
 
   /**
+   * Opt-in `x-forwarded-for` trust for the per-IP connection bucket,
+   * following the express proxy-trust value vocabulary but never a
+   * boolean: named groups (`loopback`, `linklocal`, `private`), exact
+   * IPv4/IPv6 addresses or CIDRs. Unset (default) keys the bucket on the
+   * socket address and ignores the header entirely (EXPSTO-HARDEN F4).
+   */
+  trustProxy?: string | string[];
+
+  /**
    * What to do when a socket exceeds `maxMessagesPerSocket`:
    * `disconnect` closes the socket, `drop` keeps it open and discards
    * messages over the limit. Defaults to `disconnect`.

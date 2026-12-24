@@ -774,7 +774,9 @@ regardless of whether the CLI or the embedding application started it.
    `expresto-server.scheduler.disabled` and is a no-op).
 10. Emit `LifecycleHook.PRE_INIT`.
 11. Mount built-in middleware:
-    - Prometheus middleware and `/__metrics` when `metrics.enabled !== false`
+    - Prometheus middleware and `/__metrics` when `metrics.enabled !==
+    false`; in ops modes `basic`/`jwt` the endpoint is guarded by the same
+    security pipeline as `__ops` (ADR-019)
     - `express.json()`
     - `cors(...)` when `cors.enabled !== false`
     - `helmet(...)` when `helmet.enabled !== false`
@@ -988,6 +990,7 @@ silently ignored.
 | `websocket.rateLimit.windowMs`     | Fixed window for both limit dimensions. Default `60000`                             |
 | `websocket.rateLimit.maxMessagesPerSocket` | Max inbound messages per socket per window (unset = unlimited)                |
 | `websocket.rateLimit.maxConnectionsPerIp`  | Max concurrent authenticated connections per client IP (unset = unlimited)    |
+| `websocket.rateLimit.trustProxy`   | Opt-in XFF trust for the per-IP bucket: named group/IP/CIDR or array (unset = socket address keys) |
 | `websocket.rateLimit.action`       | `"disconnect"` (default) or `"drop"` for message-scope violations                   |
 
 ## Structured Logging
@@ -2725,6 +2728,7 @@ existing deployments keep their exact behavior (see ADR-015).
 | `rateLimit.windowMs`                      | Fixed window shared by both limit dimensions. Default `60000`                                 |
 | `rateLimit.maxMessagesPerSocket`          | Max inbound messages per socket per window. Unset means unlimited                             |
 | `rateLimit.maxConnectionsPerIp`           | Max concurrent authenticated connections per client IP. Unset means unlimited                 |
+| `rateLimit.trustProxy`                    | Opt-in `x-forwarded-for` trust for the per-IP bucket: named group, IP or CIDR (string or array). Unset (default) ignores the header |
 | `rateLimit.action`                        | `disconnect` (default) or `drop`; applies to the message scope                                |
 
 Semantics:
@@ -2748,14 +2752,19 @@ Semantics:
   window per socket (edge-triggered), never per dropped message.
 - Reserved lifecycle events (`connect`, `disconnect`, `disconnecting`,
   `error`) do not count as messages.
-- The client IP is the first `x-forwarded-for` entry when present, otherwise
-  the socket address. Behind a proxy, normalize `x-forwarded-for` at the
-  proxy. Trust model (ADR-015): without a proxy in front, that header is
-  client-supplied and spoofable, so `maxConnectionsPerIp` can be evaded by
-  sending distinct `x-forwarded-for` values; the limit assumes the
-  documented reverse-proxy deployment. The per-socket message scope is
-  unaffected. A `trustProxy`-style opt-in that ignores the header when no
-  proxy is configured is a future option, not implemented.
+- The bucket key is the **socket address** (normalized: IPv4-mapped IPv6
+  unmapped, zone ids dropped). `x-forwarded-for` is client-written and
+  spoofable, so it never influences the bucket by default: rotating the
+  header cannot mint fresh buckets (EXPSTO-HARDEN F4, proven by the
+  pentest gate). Operators behind a real reverse proxy opt in with
+  `rateLimit.trustProxy`: a named group (`loopback`, `linklocal`,
+  `private`), an exact IP, a CIDR, or an array of these - mirroring the
+  express proxy-trust value vocabulary, but never a boolean `true`
+  (trusting "everyone" defeats the bucket). When set, the XFF chain is
+  walked right-to-left from the socket peer (proxy-addr algorithm): the
+  header is ignored unless the direct peer is a named proxy, and the
+  first untrusted hop becomes the bucket key. Malformed entries abort
+  startup (fail-fast). The per-socket message scope is unaffected.
 - Counters are per process. This matches the supported runtime, which
   rejects `websocket.enabled` together with `cluster.enabled`.
 
@@ -3046,7 +3055,7 @@ client by grepping the returned `x-request-id` response header.
 
 ## Auth Policy (fail-closed)
 
-All ops endpoints except `/__metrics` share one policy configured via:
+All ops endpoints including `/__metrics` share one policy configured via:
 
 ```json
 {
@@ -3062,8 +3071,11 @@ All ops endpoints except `/__metrics` share one policy configured via:
   every ops route, including mutating ones.
 - In `NODE_ENV=production`, startup fails unless ops are disabled or
   protected (`basic`/`jwt`). Nothing is exposed without auth in production.
-- `/__metrics` is mounted outside `contextRoot` and is not covered by the
-  ops policy; protect it at the network/proxy layer or disable it.
+- `/__metrics` is mounted outside `contextRoot` but governed by the same
+  `ops.secure` policy (ADR-019): basic/jwt scrapes need the ops
+  credentials; with `ops.enabled: false` the endpoint follows the
+  (documented) `ops.secure` value - set `metrics.enabled: false` to drop
+  it entirely.
 
 ## `GET /__health`
 
@@ -3221,7 +3233,9 @@ Behavior:
 
 - `metrics.enabled` is opt-out, not opt-in
 - the endpoint is mounted outside `contextRoot`
-- the endpoint is not covered by ops security settings
+- the endpoint follows the ops security policy (`ops.secure`, ADR-019):
+  in mode `basic`/`jwt` scrapes need the ops credentials (401 without,
+  200 with), in mode `none` the documented open default stands
 - set `metrics.enabled: false` to disable the endpoint entirely
 
 Built-in Prometheus metrics include:
@@ -3517,7 +3531,7 @@ does not exist in the core (executable scan proof).
 
 | Check | Cat | Vector | Advisory / CVE | Status |
 |---|---|---|---|---|
-| B1 gzip-trailing-bytes-survives | B | gzip member + trailing garbage -> decompressor pipe without error listener | body-parser CVE-2026-111181 | fixed (body-parser 2.4.0 floor; suite proves 400 + process alive) |
+| B1 gzip-trailing-bytes-survives | B | gzip member + trailing garbage -> decompressor pipe without error listener | body-parser CVE-2026-111181 | fixed (body-parser 2.4.0 floor; suite proves 4xx rejection in 400..499 + process alive) |
 | B2 content-encoding-br | B | `Content-Encoding: br` decompression abuse | Node Brotli CVE-2026-111497 | fixed (Node >=26.15.1 floor; valid br=200, garbage br=4xx, no crash) |
 | B3 oversized-body-413 | B | memory pressure via huge body | express security checklist | mitigated (body-parser 100kb default, proven 413) |
 | B4 deep-json-stays-bounded | B | parser CPU/stack exhaustion, event-loop stall | Node JSON.parse CVE-2026-143945 class | mitigated (iterative parser since Node 26 parses 20k depth in-policy; 120k depth caught by 413 byte limit; /ping poller proves event loop responsive) |
@@ -3538,12 +3552,12 @@ does not exist in the core (executable scan proof).
 | E2/E3 ops-basic/jwt-mode | E | unauthenticated ops access | - | mitigated (all five ops paths 401 without creds, secret-free with) |
 | E4 loglevel-PUT-mode-none | E | Denial-of-Insight via `PUT /__loglevel` | ops.secure default 'none' | accepted (documented Soll-Zustand in mode none; enforced 401 in basic/jwt per E5/E6) |
 | E5/E6 loglevel-PUT-modes | E | same under basic/jwt | - | mitigated (401 anonymous) |
-| E7 metrics-mount-outside-ops-security | E | metric leak: route names + traffic via `/__metrics` | monitoring.ts router outside ops chain | **open** (see Findings) |
+| E7 metrics-mount-outside-ops-security | E | metric leak: route names + traffic via `/__metrics` | monitoring.ts router outside ops chain | **fixed** (EXPSTO-HARDEN: `/__metrics` behind the `ops.secure` chain, ADR-019; proven none=200, basic/jwt 401 anonymous) |
 | E8 logs-traversal | E | `../`, double-encoded, null-byte via `/__logs/:type` | path traversal | mitigated (whitelist -> 400/404, no file content; log-reader only ever opens the two configured paths) |
 | F1 http-rate-limit-xff-rotation | F | XFF-rotating flood vs `express-rate-limit` | express-rate-limit trust-proxy wiki, ERR_ERL_PERMISSIVE_TRUST_PROXY | mitigated (trust proxy unset -> socket-IP bucket; rotation cannot mint buckets) |
 | F2 rate-limiter-warnings | F | misconfigured limiter surfacing ERR_ERL_* | ERR_ERL_* error codes | mitigated (only the intended XFF notice - fired by the suite's own flood against a non-trusting app - may appear) |
 | F3 ws-maxConnectionsPerIp | F | connection flood past limit | socket.io advisory history | mitigated (2 admitted, 3rd rejected pre-socket) |
-| F4 ws-maxconn-xff-rotation | F | XFF rotation vs WS per-IP bucket | same class as F1 | **open** (see Findings; unauthenticated rotation admits 0 - auth wall holds) |
+| F4 ws-maxconn-xff-rotation | F | XFF rotation vs WS per-IP bucket | same class as F1 | **fixed** (EXPSTO-HARDEN: bucket keys on the socket address; XFF only consulted via `websocket.rateLimit.trustProxy` opt-in; unauthenticated rotation still admits 0) |
 | F5 ws-slot-release | F | slot leak via connect/disconnect storm | - | mitigated (storm leaves no stuck slots) |
 | F6 ws-message-flood | F | event flood per socket | engine.io resource-exhaustion series | mitigated (server disconnects at limit, instance healthy) |
 | G1 helmet-defaults | G | missing security headers, framework fingerprint | helmet defaults | mitigated (CSP/nosniff/referrer-policy present, x-powered-by gone) |
@@ -3566,33 +3580,42 @@ multer CVE-2026-113872 (not installed, asserted by S1).
 
 ## Findings register
 
-Open findings are reported on the board (FERTIG comment of
-EXPSTO-PENTEST); follow-up cards derive from them. The gate stays green
-while a disposition stands; fixing the code should flip the check to PASS
-without touching the assertion.
+The gate stays green while a disposition stands; fixing the code should
+flip the check to PASS without touching the assertion. Both open findings
+of the initial EXPSTO-PENTEST run were fixed by EXPSTO-HARDEN (24.12.2026)
+and their checks now PASS with the original assertions; they are kept here
+as the resolution record.
 
-### F4 - WS `maxConnectionsPerIp` trusts client-written XFF (open)
+### F4 - WS `maxConnectionsPerIp` trusts client-written XFF (fixed, EXPSTO-HARDEN)
 
-`resolveClientIp()` in `src/lib/websocket/rate-limit.ts` prefers the first
+`resolveClientIp()` in `src/lib/websocket/rate-limit.ts` preferred the first
 `x-forwarded-for` entry. With `maxConnectionsPerIp` exhausted, 5/5
 additional connections with rotated XFF values were admitted. Reachable
 only with a **valid JWT** (0/3 unauthenticated XFF-rotated handshakes were
-admitted - the auth wall holds), so this is an authenticated-client
-resource-exhaustion hardening gap, not an auth bypass. The HTTP-side
-limiter is not affected (trust proxy unset). Recommended: key the bucket
-on the socket address, or make XFF trust explicit via a `websocket.
-trustProxy`-style option mirroring the HTTP-side "never true, only proxy
-addresses" rule.
+admitted - the auth wall holds), so this was an authenticated-client
+resource-exhaustion hardening gap, not an auth bypass.
 
-### E7 - `/__metrics` mounted outside the ops security chain (open)
+**Resolution:** the bucket now keys on the socket address; the header is
+never consulted by default. Operators behind a real proxy opt in via
+`websocket.rateLimit.trustProxy` (named groups `loopback`/`linklocal`/
+`private`, exact IPs or CIDRs - never a boolean; malformed entries abort
+startup), and the XFF chain is then walked right-to-left from the socket
+peer with the proxy-addr algorithm (first untrusted hop wins). F4 PASS:
+rotated XFF at limit 2 admits 0. Semantics: docs/websocket.md.
 
-`createPrometheusRouter()` is mounted at app level in `src/index.ts` before
-and independent of the ops-security middleware, so `/__metrics` answers
+### E7 - `/__metrics` mounted outside the ops security chain (fixed, EXPSTO-HARDEN)
+
+`createPrometheusRouter()` was mounted at app level in `src/index.ts` before
+and independent of the ops-security middleware, so `/__metrics` answered
 without credentials in **all** ops modes (proven: none=200 basic=200
 jwt=200). Metric bodies expose route names and traffic shapes.
-Recommended: route `/__metrics` through the same `ops.secure` gate (or an
-explicit `metrics.secure` switch) - deployments currently must firewall the
-path at the proxy.
+
+**Resolution:** `/__metrics` is governed by `ops.secure` like every other
+ops endpoint (ADR-019 in docs/design-decisions.md): mode `basic`/`jwt`
+guards the endpoint with the identical security pipeline (anonymous
+scrapes 401, forged tokens 403, credentials 200), mode `none` keeps the
+documented open default. No `metrics.secure` knob was added - one surface,
+one policy source. E7 PASS with its original assertion.
 
 ### Accepted dispositions (documented, not open)
 
