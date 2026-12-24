@@ -168,4 +168,33 @@ Example:
 
 ---
 
-_Last updated: 2026-12-23_
+## Dependency security floors
+
+The framework pins mechanical minimum versions for the dependencies that
+carry known exploitable CVEs against this stack. The check runs as
+`npm run security:floors`, is wired into `pretest` (so every `npm test`
+enforces it), and fails the build when violated:
+
+| Dependency    | Floor  | Advisory                                            |
+| ------------- | ------ | --------------------------------------------------- |
+| body-parser   | 2.4.0  | CVE-2026-111181 (gzip trailing-byte process crash)  |
+| qs            | 6.16.0 | CVE-2026-2391 / -82417 / -82562 (arrayLimit, DoS)   |
+| proxy-addr    | 2.0.8  | CVE-2026-90711 (spoofable `req.ip`)                 |
+
+Every instance of these packages in the lockfile counts, including nested
+copies, so a transitive downgrade fails the gate even if a good copy is
+hoisted. The active Node runtime is checked the same way against per-major
+floors: 22.x ≥ 22.24.0, 24.x ≥ 24.24.0, 26.x ≥ 26.15.1 (December 2026
+security releases, including CVE-2026-143945, the `JSON.parse()` use-after-free
+fixed only in 26.15.1). Node majors without a verified floor are rejected
+(fail closed).
+
+Consumer note: the runtime ships with helmet 9. `helmet(options)` now throws
+at startup for option shapes that helmet 8 only warned about (non-string/array/Set
+CSP directive values, `maxAge` above ~100 years, empty-string Referrer-Policy,
+options on headers that take none). If you pass `helmet.options` through
+config, validate it against helmet 9's rules.
+
+---
+
+_Last updated: 2026-12-24_
