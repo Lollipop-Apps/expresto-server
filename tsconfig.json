@@ -11,5 +11,6 @@
     "skipLibCheck": true,
     "outDir": "./dist",
     "typeRoots": ["./types", "./node_modules/@types"]
-  }
+  },
+  "exclude": ["tests/tmp"]
 }

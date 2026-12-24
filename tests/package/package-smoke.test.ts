@@ -268,6 +268,11 @@ console.log(JSON.stringify({
         expect(importResult.hasSignToken).toBe(true);
         expect(importResult.hasVerifyToken).toBe(true);
       } finally {
+        // Cleanup deliberately runs outside withRepoBuildLock: the work dir
+        // lives under tests/tmp, which the root tsconfig excludes, so a
+        // concurrent `npm run build` never has these files in its DTS
+        // program. Deleting them mid-build used to fail it with TS6053
+        // (EXPSTO-N1).
         fs.rmSync(project.packageWorkDir, { recursive: true, force: true });
       }
     },
@@ -549,6 +554,8 @@ async function waitForSchedulerOutput(outputPath) {
           marker: 'release-smoke',
         });
       } finally {
+        // Outside the build lock on purpose — see the EXPSTO-N1 note at the
+        // first cleanup site: tests/tmp is excluded from the DTS program.
         fs.rmSync(project.packageWorkDir, { recursive: true, force: true });
       }
     },
