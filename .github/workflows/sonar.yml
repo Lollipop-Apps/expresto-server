@@ -38,7 +38,7 @@ jobs:
           args: >
             -Dsonar.sourceEncoding=UTF-8
             -Dsonar.projectKey=tmatzke1905_expresto
-            -Dsonar.organization=tmatzke1905
+            -Dsonar.organization=lollipop-apps
             -Dsonar.projectName=expresto
             -Dsonar.sources=src
             -Dsonar.inclusions=src/**
