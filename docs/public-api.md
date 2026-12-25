@@ -469,7 +469,9 @@ Supported plugin context members:
 - `eventBus`
 - `services`
 - `hooks`
-- `registerService(name, instance)`
+- `registerService(name, instance, options?)` — `options` is
+  `ServiceRegisterOptions`; `{ dependsOn: [...] }` declares startup
+  dependencies and fails closed on unknown targets or cycles
 - `registerController(controller)`
 
 Plugin authoring example:
