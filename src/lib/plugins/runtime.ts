@@ -5,7 +5,7 @@ import type { ControllerDefinition, RegisteredControllerDefinition } from '../co
 import type { EventHandler, StableEventBus } from '../events';
 import type { HookContext, HookManager, LifecycleHook } from '../hooks';
 import type { AppLogger } from '../logger';
-import type { ServiceRegistry } from '../services/service-registry';
+import type { ServiceRegisterOptions, ServiceRegistry } from '../services/service-registry';
 
 type HookCallback = (ctx: HookContext) => void | Promise<void>;
 type PluginEventSubscription = {
@@ -80,8 +80,12 @@ export interface ExprestoPluginContext {
 
   /**
    * Register a named service owned by this plugin.
+   *
+   * The optional `options` are passed through to `ServiceRegistry.register()`;
+   * use `{ dependsOn: [...] }` to declare startup dependencies. Unknown targets
+   * and cycles fail startup (fail-closed) and trigger plugin rollback.
    */
-  registerService<T>(name: string, instance: T): T;
+  registerService<T>(name: string, instance: T, options?: ServiceRegisterOptions): T;
 
   /**
    * Register a controller using the stable simple controller contract.
@@ -328,8 +332,8 @@ export class PluginRuntime {
       eventBus: trackedEventBus,
       services,
       hooks,
-      registerService: (name, instance) => {
-        this.services.register(name, instance);
+      registerService: (name, instance, options) => {
+        this.services.register(name, instance, options);
         plugin.serviceRegistrations.push({ name, instance });
         return instance;
       },

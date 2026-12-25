@@ -55,7 +55,9 @@ The current release does not support:
 
 Field meanings:
 
-- `name`: optional label used in logs and diagnostics
+- `name`: optional label used in logs and diagnostics; it is purely a
+  diagnostic label and duplicate names are allowed. Real collisions run
+  through service names, which fail closed on duplicates.
 - `module`: required Node module specifier or local module path
 - `enabled`: optional flag, defaults to `true`
 - `options`: optional opaque JSON object passed to the plugin context
@@ -68,6 +70,10 @@ Resolution rules:
   receives an inline config object
 - bare specifiers such as `@company/expresto-plugin-audit` follow normal Node
   module resolution
+- bare specifiers are `import()`ed from inside the compiled framework dist,
+  so they resolve against the framework's own module tree: a plugin package
+  must be reachable from that tree (typically installed in the same
+  `node_modules` as `expresto-server`)
 
 ## Plugin Contract
 
@@ -119,6 +125,11 @@ export default auditPlugin;
 Note: if your plugin is TypeScript compiled to CommonJS, use `export = auditPlugin`
 instead — see "Module Export Shape" in [controllers.md](./controllers.md).
 
+Security note: `ctx.config` carries the full validated runtime config verbatim,
+including raw tokens and passwords. The framework masks secret values only in
+its own outputs (logs, ops endpoints); plugin code is responsible for never
+leaking config values it received.
+
 Supported plugin context members:
 
 - `name`
@@ -128,8 +139,25 @@ Supported plugin context members:
 - `eventBus.on/off/emit/emitAsync`
 - `services.get/has/list`
 - `hooks.on/off`
-- `registerService(name, instance)`
+- `registerService(name, instance, options?)`
 - `registerController(controller)`
+
+### Startup dependencies with `dependsOn`
+
+`registerService()` passes an optional third argument straight through to
+`ServiceRegistry.register()` (type `ServiceRegisterOptions`). Use
+`dependsOn` to declare that other lifecycle services must start before this
+one:
+
+```ts
+ctx.registerService('reportingDb', dbService, { dependsOn: ['configStore'] });
+```
+
+The dependency graph is validated fail-closed after plugin setup finishes:
+unknown target names or cycles abort `createServer()`, and the full plugin
+rollback (cleanup, hooks, subscriptions, services) runs before the error is
+rethrown. See [Service Registry](./service-registry.md) for the resolution
+rules.
 
 ## Load Order and Startup Rules
 
@@ -166,4 +194,4 @@ See also:
 - [Public API](./public-api.md)
 - [Versioning Policy](./versioning-policy.md)
 
-_Last updated: 2026-03-25_
+_Last updated: 2026-12-25_

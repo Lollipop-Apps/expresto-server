@@ -159,4 +159,50 @@ describe('Plugin system', () => {
       restoreHooks();
     }
   });
+
+  it('aborts createServer when a plugin service depends on an unknown service', async () => {
+    captureProcessHandlers();
+    const restoreHooks = isolateHookManager();
+
+    try {
+      const calls: string[] = [];
+      const pluginBasePath = path.resolve(__dirname, 'fixtures/plugins');
+
+      await expect(
+        createServer(
+          createConfig({
+            plugins: [
+              {
+                name: 'plugin-dep-unknown',
+                module: path.join(pluginBasePath, 'depends-on.plugin.ts'),
+                options: { calls, dependsOn: ['ghost-service'] },
+              },
+            ],
+          })
+        )
+      ).rejects.toThrow("Service 'dep-client' depends on unknown service 'ghost-service'.");
+
+      // rollback ran for the failing plugin itself: cleanup, then service close
+      expect(calls).toEqual(['dep-client:startup', 'dep-client:cleanup', 'dep-client:close']);
+
+      // the rolled back hook registration must no longer fire
+      calls.length = 0;
+      await hookManager.emit(LifecycleHook.STARTUP, {
+        app: undefined,
+        config: {} as AppConfig,
+        logger: {
+          app: {
+            error: vi.fn(),
+          },
+          access: {} as never,
+        } as never,
+        eventBus: new EventBus(),
+        services: new ServiceRegistry(),
+      });
+
+      expect(calls).toEqual([]);
+    } finally {
+      restoreHooks();
+    }
+  });
 });

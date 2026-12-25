@@ -161,6 +161,63 @@ describe('PluginRuntime', () => {
     expect(calls).toContain('cleanup');
   });
 
+  it('passes dependsOn options through to the service registry', async () => {
+    const calls: string[] = [];
+    const { runtime, services } = createRuntime([
+      {
+        name: 'dep',
+        module: './plugins/depends-on.plugin.ts',
+        options: { calls, dependsOn: ['platform'] },
+      },
+    ]);
+
+    services.register('platform', { close: () => {} });
+    await runtime.loadConfiguredPlugins();
+
+    expect(services.listStatuses()).toEqual(
+      expect.arrayContaining([
+        { name: 'platform', status: 'starting', dependsOn: [] },
+        { name: 'dep-client', status: 'starting', dependsOn: ['platform'] },
+      ])
+    );
+    expect(services.resolveStartupOrder()).toEqual(['platform', 'dep-client']);
+
+    await runtime.rollbackLoadedPlugins();
+  });
+
+  it('fails closed on an unknown dependsOn target and rolls the plugin back completely', async () => {
+    const calls: string[] = [];
+    const logger = createLogger();
+    const { runtime, eventBus, hookManager, services } = createRuntime(
+      [
+        {
+          name: 'dep',
+          module: './plugins/depends-on.plugin.ts',
+          options: { calls, dependsOn: ['ghost-service'] },
+        },
+      ],
+      logger
+    );
+
+    await runtime.loadConfiguredPlugins();
+
+    expect(() => services.resolveStartupOrder()).toThrow(
+      "Service 'dep-client' depends on unknown service 'ghost-service'."
+    );
+
+    await runtime.rollbackLoadedPlugins();
+
+    expect(services.has('dep-client')).toBe(false);
+    expect(services.listStatuses()).toEqual([]);
+    expect(calls).toEqual(['dep-client:cleanup', 'dep-client:close']);
+
+    // rolled back hooks and subscriptions must no longer fire
+    calls.length = 0;
+    await hookManager.emit(LifecycleHook.STARTUP, { logger } as never);
+    eventBus.emit('expresto-plugin-test.depends-on', { source: 'after-rollback' });
+    expect(calls).toEqual([]);
+  });
+
   it('warns about services without lifecycle methods', async () => {
     const calls: string[] = [];
     const logger = createLogger();
