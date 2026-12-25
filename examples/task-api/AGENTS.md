@@ -53,6 +53,6 @@ routes, then it protects your work in CI.
 `HOST` env vars override the file. Secrets in the file are dev placeholders;
 never commit real ones.
 
-Full framework docs: https://github.com/tmatzke1905/expresto-server —
+Full framework docs: https://github.com/Lollipop-Apps/expresto-server —
 `llms-full.txt` in the repo root (or inside
 `node_modules/expresto-server/`) is the whole documentation in one file.
