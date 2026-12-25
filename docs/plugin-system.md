@@ -156,8 +156,10 @@ ctx.registerService('reportingDb', dbService, { dependsOn: ['configStore'] });
 The dependency graph is validated fail-closed after plugin setup finishes:
 unknown target names or cycles abort `createServer()`, and the full plugin
 rollback (cleanup, hooks, subscriptions, services) runs before the error is
-rethrown. See [Service Registry](./service-registry.md) for the resolution
-rules.
+rethrown. Note that this validation runs after the `STARTUP` hooks have
+already fired: resources a plugin opens inside a `STARTUP` hook are outside
+the rollback scope and must be released by the plugin's own cleanup. See
+[Service Registry](./service-registry.md) for the resolution rules.
 
 ## Load Order and Startup Rules
 
