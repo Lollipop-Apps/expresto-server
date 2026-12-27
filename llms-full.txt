@@ -3213,8 +3213,8 @@ the rollback scope and must be released by the plugin's own cleanup. See
 
 ### Marking service status
 
-`registerService()` tracks what a plugin registered. On top of the read-only
-lookup, the service view therefore offers:
+`registerService()` tracks what a plugin registered. On top of the lookup
+helpers, the service view therefore offers:
 
 - `getStatus(name)` — the current `ServiceStatus` of any lifecycle service,
   or `undefined` for plain `set()` entries and unknown names. Reads are
