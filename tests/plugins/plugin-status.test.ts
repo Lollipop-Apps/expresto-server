@@ -385,7 +385,8 @@ describe('PluginRuntime setStatus passthrough', () => {
     const error = diagnostics.find(d => d.code === 2345);
     expect(error).toBeDefined();
     expect(ts.flattenDiagnosticMessageText(error!.messageText, ' ')).toContain('"bogus"');
-  });
+    // Building a TS program from scratch exceeds vitest's 5 s default on cold CI runners.
+  }, 30_000);
 
   it('type test: the documented setStatus/getStatus usage compiles clean', () => {
     const diagnostics = compileFixture(
@@ -396,7 +397,7 @@ describe('PluginRuntime setStatus passthrough', () => {
         d => `${d.code}: ${ts.flattenDiagnosticMessageText(d.messageText, ' ')}`
       )
     ).toEqual([]);
-  });
+  }, 30_000);
 });
 
 describe('plugin status writes through the ops surfaces', () => {
