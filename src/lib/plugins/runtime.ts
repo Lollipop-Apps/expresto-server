@@ -5,7 +5,11 @@ import type { ControllerDefinition, RegisteredControllerDefinition } from '../co
 import type { EventHandler, StableEventBus } from '../events';
 import type { HookContext, HookManager, LifecycleHook } from '../hooks';
 import type { AppLogger } from '../logger';
-import type { ServiceRegisterOptions, ServiceRegistry } from '../services/service-registry';
+import type {
+  ServiceRegisterOptions,
+  ServiceRegistry,
+  ServiceStatus,
+} from '../services/service-registry';
 
 type HookCallback = (ctx: HookContext) => void | Promise<void>;
 type PluginEventSubscription = {
@@ -38,6 +42,18 @@ export interface PluginServiceAccess {
   get<T>(name: string): T;
   has(name: string): boolean;
   list(): string[];
+  /**
+   * Current lifecycle status of a lifecycle service, `undefined` for plain
+   * `set()` entries and unknown names. Reads are global (same visibility as
+   * `/__services`); writes via `setStatus()` are scoped to own registrations.
+   */
+  getStatus(name: string): ServiceStatus | undefined;
+  /**
+   * Assign a lifecycle status to a service this plugin registered via
+   * `registerService()`. Throws for foreign or stale names; the registry
+   * validates status and lifecycle membership.
+   */
+  setStatus(name: string, status: ServiceStatus): void;
 }
 
 export interface ExprestoPluginContext {
@@ -67,8 +83,10 @@ export interface ExprestoPluginContext {
   eventBus: StableEventBus;
 
   /**
-   * Read-only service lookup helpers. New services are registered through
-   * `registerService()` so startup rollback can remain deterministic.
+   * Service lookup helpers. Reads are global; `setStatus()` writes are scoped
+   * to services this plugin registered via `registerService()`. New services
+   * are registered through `registerService()` so startup rollback can remain
+   * deterministic.
    */
   services: PluginServiceAccess;
 
@@ -279,10 +297,41 @@ export class PluginRuntime {
     pluginConfig: PluginConfig,
     plugin: LoadedPlugin
   ): ExprestoPluginContext {
+    // Scope predicate: a write may only target a name this plugin registered
+    // AND that still resolves to the exact instance it registered. The
+    // instance identity is not decoration: it closes the window where an own
+    // name was deleted (rollback) and re-registered by foreign hands.
+    const isOwnRegistration = (name: string): boolean =>
+      this.services.has(name) &&
+      plugin.serviceRegistrations.some(
+        reg => reg.name === name && this.services.get(name) === reg.instance
+      );
+
     const services: PluginServiceAccess = {
       get: name => this.services.get(name),
       has: name => this.services.has(name),
       list: () => this.services.list(),
+      getStatus: name => this.services.getStatus(name),
+      setStatus: (name, status) => {
+        if (!isOwnRegistration(name) && this.services.has(name)) {
+          // Fail-closed guardrail: every lifecycle service that exists but
+          // is not an own live registration (foreign plugin, app, or own
+          // name whose instance was replaced) is rejected here. Plain `set()`
+          // entries the plugin never registered are delegated on purpose so
+          // the registry keeps producing its proven "added via set()" error;
+          // unknown names fall through to the registry's "not found." as well.
+          const trackedOwnName = plugin.serviceRegistrations.some(
+            reg => reg.name === name
+          );
+          if (trackedOwnName || this.services.getStatus(name) !== undefined) {
+            throw new Error(
+              `Service '${name}' is not registered by plugin '${plugin.name}'.`
+            );
+          }
+        }
+        // Validation, events and no-op semantics stay entirely in the registry.
+        this.services.setStatus(name, status);
+      },
     };
 
     const hooks: PluginHookAccess = {
