@@ -100,7 +100,7 @@ silently ignored.
 | `auth.basic.users`                 | Username/password map or array of `{ username, password }`                          |
 | `ops.enabled`                      | Defaults to enabled unless explicitly set to `false`                                |
 | `ops.secure`                       | `none`, `basic`, or `jwt`                                                           |
-| `ops.healthContributorTimeoutMs`   | Optional global timeout per health contributor (ms); unset means no limit (ADR-017)  |
+| `ops.healthContributorTimeoutMs`   | Optional global per-probe health budget for contributors and lifecycle `health()` (ms); unset means no limit (ADR-017, ADR-020)  |
 | `plugins`                          | Ordered list of plugins loaded during startup                                       |
 | `plugins[].name`                   | Optional label used in logs and diagnostics                                         |
 | `plugins[].module`                 | Required Node specifier or local module path for the plugin entrypoint              |
