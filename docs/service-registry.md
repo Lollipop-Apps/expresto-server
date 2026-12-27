@@ -108,12 +108,16 @@ Every lifecycle service carries a `ServiceStatus`:
 | Status     | Meaning                                                        |
 | ---------- | -------------------------------------------------------------- |
 | `starting` | registered, not yet confirmed ready (initial status)             |
-| `ready`    | the application marked the service usable via `setStatus()`      |
-| `failed`   | shutdown errored, or the app marked failure via `setStatus()`      |
+| `ready`    | the application or owning plugin marked the service usable via `setStatus()` |
+| `failed`   | shutdown errored, or the application or owning plugin marked failure via `setStatus()` |
 | `stopped`  | `shutdownAll()` finished the service successfully                |
 
 The application signals readiness with `setStatus(name, 'ready')`; the
-registry itself never infers readiness. Every actual status change emits
+registry itself never infers readiness. Services registered by a plugin via
+`ctx.registerService()` are marked by their owning plugin through
+`ctx.services.setStatus()` — scoped to own registrations, while
+`ctx.services.getStatus()` reads are global (see
+[Plugin System](./plugin-system.md)). Every actual status change emits
 `expresto-server.services.status.changed` (see the event catalog).
 `getStatus(name)` and `listStatuses()` expose the current state; plain
 `set()` entries report `undefined` and cannot be assigned a status.
@@ -213,4 +217,4 @@ applications usually do not need to call it from their own shutdown hooks.
 - Mark services `ready` only after initialization actually succeeded
 - Avoid storing request-scoped values in the registry
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-27_
