@@ -972,6 +972,56 @@ the endpoint still boots there.
 
 ---
 
+# ADR-020 — Health Timeout Cap Extends to Lifecycle health() (Amends ADR-017 §5)
+
+## Context
+
+ADR-017 §5 deliberately scoped the health timeout cap to contributors and
+left lifecycle `health()` uncapped (ADR-012: owner-owned, no framework
+timeout). Field evidence (connector review EXPSTO-HTC, December 2026)
+showed the remaining hole: a lifecycle service whose `health()` never
+settles keeps `/__health` open indefinitely even with
+`ops.healthContributorTimeoutMs` configured, because the cap only wrapped
+`healthContributions()` and the endpoint handler awaits `healthAll()`
+first. One owner-owned probe could therefore still silence the readiness
+verdict and stall every orchestrator probe behind it. Reproduction on
+1.4.0/main: hanging service `health()` plus a 3000ms cap configured —
+`GET /__health` did not answer within 6000ms.
+
+## Decision
+
+1. `healthAll()` races every lifecycle `health()` call against the global
+   health budget (`ops.healthContributorTimeoutMs`, wired into the
+   registry as `defaultHealthContributorTimeoutMs`), with the exact
+   contributor semantics of ADR-017 §4: the call is raced, a timeout is
+   rated
+   `{ ok: false, checked: true, detail: "service '<name>' health() timed out after <n>ms" }`,
+   the timer is always cleared, and the losing promise is neutralized.
+2. The cap stays opt-in: unset means no timeout, so deployments without
+   the key keep their exact previous behavior (ADR-017 §3 philosophy).
+3. `healthAll()` keeps its sequential evaluation model (ADR-012); the cap
+   is per contribution, so one hanging service costs at most its budget
+   and every other service and contributor is still evaluated and
+   reported (fail-closed per contribution).
+4. ADR-017 §5 ("scope stays contributors") is superseded; ADR-017 §1-4
+   stand untouched. The config key keeps the historical
+   `healthContributor` spelling to avoid a breaking rename — its
+   documented meaning is now the global per-probe health budget covering
+   both the contributor and the service path.
+
+## Consequences
+
+- No single probe (contributor or lifecycle service) can keep `/__health`
+  open any longer; worst-case route latency is the number of hanging
+  probes times the budget.
+- Deployments that already set `ops.healthContributorTimeoutMs` get the
+  cap on the service path without any configuration change. Owners of
+  slow-by-design services must keep `health()` under the budget or leave
+  the key unset; a budget breach shows up as a failed dependency with an
+  explicit timeout detail, like any other failure.
+
+---
+
 # Summary
 
 These decisions define the core philosophy of the Expresto framework:

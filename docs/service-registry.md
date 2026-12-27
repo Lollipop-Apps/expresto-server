@@ -142,6 +142,13 @@ class CacheService {
 - `checked: false` — no `health()` method; the service is reported `ok` as
   long as its tracked status is not `failed`.
 - `health()` may return `{ ok, detail? }` or a plain boolean.
+- Every `health()` call is raced against the global health budget
+  `ops.healthContributorTimeoutMs` (opt-in, unset by default, i.e. no
+  timeout): a call that does not settle in time is rated `ok: false`,
+  `checked: true` with the detail
+  `service '<name>' health() timed out after <n>ms`, and the evaluation
+  continues with the remaining services instead of hanging `/__health`
+  (ADR-017 §4 semantics, extended to the service path by ADR-020).
 
 `detail` strings are authored by service owners and must never contain
 secrets.
@@ -173,7 +180,8 @@ Rules:
   global `ops.healthContributorTimeoutMs` applies (unset by default, i.e.
   no timeout). A contributor that does not settle in time is rated
   `ok: false` with the timeout as detail, and `/__health` keeps answering
-  instead of hanging on it (ADR-017).
+  instead of hanging on it (ADR-017). The same global default also caps
+  every lifecycle `health()` call in `healthAll()` (ADR-020).
 - `healthContributions()` runs all of them and returns
   `Record<name, { ok, detail? }>` in registration order.
 - `shutdownAll()` clears contributors together with the registry.

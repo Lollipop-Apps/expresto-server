@@ -107,11 +107,14 @@ export interface OpsConfig {
   enabled?: boolean;
   secure?: 'none' | 'basic' | 'jwt';
   /**
-   * Global default timeout for health contributors (milliseconds). A
-   * contributor that does not settle within this budget is rated failed
-   * with the timeout as detail, so `/__health` keeps answering even when
-   * one probe hangs (ADR-017). Unset means no timeout; a contributor's own
-   * `addHealthContributor(name, fn, { timeoutMs })` overrides this default.
+   * Global per-probe health budget (milliseconds) for both health paths:
+   * every health contributor and every lifecycle service `health()` call is
+   * raced against it. A probe that does not settle within this budget is
+   * rated failed with the timeout as detail, so `/__health` keeps answering
+   * even when one probe hangs (ADR-017, extended to the service path by
+   * ADR-020). Unset means no timeout; a contributor's own
+   * `addHealthContributor(name, fn, { timeoutMs })` overrides this default
+   * for that contributor.
    */
   healthContributorTimeoutMs?: number;
 }

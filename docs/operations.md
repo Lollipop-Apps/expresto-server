@@ -84,7 +84,10 @@ The health probe distinguishes the two orchestrator questions:
 - `dependencies` merges two sources (see
   [service registry](./service-registry.md)):
   - `source: "service"` — lifecycle services from `healthAll()`
-    (with `status` and `checked`),
+    (with `status` and `checked`). Every `health()` call is raced against
+    the global health budget `ops.healthContributorTimeoutMs` (opt-in); a
+    call that exceeds it is rated failed with the timeout as detail, so
+    one hanging service cannot block the answer (ADR-020).
   - `source: "contributor"` — explicit probes from
     `addHealthContributor(name, fn, { timeoutMs? })` (`{ ok, detail? }` or
     boolean). A contributor that exceeds its timeout (per-contributor or

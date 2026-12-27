@@ -138,14 +138,19 @@ export class ServiceRegistry {
   private readonly dependencies = new Map<string, string[]>();
   private readonly healthContributors = new Map<string, HealthContributorEntry>();
   private readonly eventBus?: EventBusLike;
-  private readonly defaultContributorTimeoutMs?: number;
+  /**
+   * Global per-probe health budget in ms for both health paths
+   * (contributors and lifecycle `health()`); wired from
+   * `ops.healthContributorTimeoutMs`. Unset means no timeout (ADR-017/020).
+   */
+  private readonly defaultHealthTimeoutMs?: number;
 
   constructor(
     eventBus?: EventBusLike,
     opts?: { defaultHealthContributorTimeoutMs?: number }
   ) {
     this.eventBus = eventBus;
-    this.defaultContributorTimeoutMs = opts?.defaultHealthContributorTimeoutMs;
+    this.defaultHealthTimeoutMs = opts?.defaultHealthContributorTimeoutMs;
   }
 
   private emit(event: string, context: Record<string, unknown>): void {
@@ -384,6 +389,12 @@ export class ServiceRegistry {
    * counts as failed). Services without `health()` are reported `ok` as long
    * as their tracked status is not `failed`. `detail` strings are authored by
    * service owners and must never contain secrets.
+   *
+   * Every `health()` call is bounded by the global health budget
+   * (`ops.healthContributorTimeoutMs`, opt-in): a call that does not settle
+   * in time is rated `ok: false` with the timeout as detail, and the
+   * evaluation continues with the remaining services instead of hanging
+   * (ADR-017 §4 semantics, extended to the service path by ADR-020).
    */
   async healthAll(): Promise<Record<string, ServiceHealthReport>> {
     const reports: Record<string, ServiceHealthReport> = {};
@@ -402,8 +413,14 @@ export class ServiceRegistry {
         continue;
       }
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const result = normalizeHealthResult(await (instance as any).health());
+        const result = normalizeHealthResult(
+          await this.runWithBudget(
+            `service '${name}' health()`,
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            () => (instance as any).health(),
+            this.defaultHealthTimeoutMs
+          )
+        );
         reports[name] = {
           ok: result.ok,
           checked: true,
@@ -477,9 +494,11 @@ export class ServiceRegistry {
   async healthContributions(): Promise<Record<string, ServiceHealthResult>> {
     const reports: Record<string, ServiceHealthResult> = {};
     for (const [name, entry] of this.healthContributors) {
-      const timeoutMs = entry.timeoutMs ?? this.defaultContributorTimeoutMs;
+      const timeoutMs = entry.timeoutMs ?? this.defaultHealthTimeoutMs;
       try {
-        reports[name] = normalizeHealthResult(await this.runContributor(name, entry.contributor, timeoutMs));
+        reports[name] = normalizeHealthResult(
+          await this.runWithBudget(`health contributor '${name}'`, entry.contributor, timeoutMs)
+        );
       } catch (err) {
         reports[name] = {
           ok: false,
@@ -491,23 +510,25 @@ export class ServiceRegistry {
   }
 
   /**
-   * Awaits a contributor, optionally racing it against `timeoutMs`. The
-   * timer is always cleared, and the losing promise is neutralized so a
-   * late rejection can never surface as an unhandled rejection.
+   * Awaits `run`, optionally racing it against `timeoutMs`. The timer is
+   * always cleared, and the losing promise is neutralized so a late
+   * rejection can never surface as an unhandled rejection. Used by both
+   * health paths (contributors and lifecycle `health()`, ADR-017/020);
+   * `label` prefixes the timeout error message.
    */
-  private runContributor(
-    name: string,
-    contributor: HealthContributor,
+  private runWithBudget(
+    label: string,
+    run: () => unknown,
     timeoutMs: number | undefined
   ): Promise<unknown> {
-    const running = Promise.resolve().then(contributor);
+    const running = Promise.resolve().then(run);
     if (timeoutMs === undefined) {
       return running;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
-        reject(new Error(`health contributor '${name}' timed out after ${timeoutMs}ms`));
+        reject(new Error(`${label} timed out after ${timeoutMs}ms`));
       }, timeoutMs);
     });
     timeout.catch(() => undefined);

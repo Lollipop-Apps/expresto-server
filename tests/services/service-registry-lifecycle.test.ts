@@ -239,6 +239,90 @@ describe('ServiceRegistry lifecycle: healthAll()', () => {
     registry.set('routes', []);
     expect(await registry.healthAll()).toEqual({});
   });
+
+  it('rates a service health() that exceeds the global budget as failed (EXPSTO-HTC)', async () => {
+    const capped = new ServiceRegistry(undefined, { defaultHealthContributorTimeoutMs: 25 });
+    capped.register('hanging', {
+      shutdown: async () => {},
+      health: () => new Promise(() => undefined),
+    });
+
+    const started = Date.now();
+    const reports = await capped.healthAll();
+
+    expect(reports.hanging).toEqual({
+      ok: false,
+      checked: true,
+      status: 'starting',
+      detail: "service 'hanging' health() timed out after 25ms",
+    });
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('keeps evaluating the remaining services when one health() hangs (fail-closed)', async () => {
+    const capped = new ServiceRegistry(undefined, { defaultHealthContributorTimeoutMs: 25 });
+    capped.register('hanging', {
+      shutdown: async () => {},
+      health: () => new Promise(() => undefined),
+    });
+    capped.register('healthy', {
+      shutdown: async () => {},
+      health: () => ({ ok: true, detail: 'fine' }),
+    });
+    capped.register('plain', { shutdown: async () => {} });
+
+    const reports = await capped.healthAll();
+
+    expect(reports.hanging.ok).toBe(false);
+    expect(reports.healthy).toEqual({
+      ok: true,
+      checked: true,
+      status: 'starting',
+      detail: 'fine',
+    });
+    expect(reports.plain.checked).toBe(false);
+    expect(reports.plain.ok).toBe(true);
+  });
+
+  it('does not cap health() when no global budget is configured (opt-in)', async () => {
+    registry.register('slow-but-ok', {
+      shutdown: async () => {},
+      health: async () => {
+        await new Promise(resolve => setTimeout(resolve, 30));
+        return { ok: true, detail: 'took its time' };
+      },
+    });
+
+    const reports = await registry.healthAll();
+    expect(reports['slow-but-ok']).toEqual({
+      ok: true,
+      checked: true,
+      status: 'starting',
+      detail: 'took its time',
+    });
+  });
+
+  it('neutralizes a late rejection of a timed-out health() (no unhandled rejection)', async () => {
+    const capped = new ServiceRegistry(undefined, { defaultHealthContributorTimeoutMs: 10 });
+    let rejectLate: (err: Error) => void = () => {};
+    capped.register('late-reject', {
+      shutdown: async () => {},
+      health: () =>
+        new Promise((_resolve, reject) => {
+          rejectLate = reject;
+        }),
+    });
+
+    const reports = await capped.healthAll();
+    expect(reports['late-reject'].ok).toBe(false);
+
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    rejectLate(new Error('late failure'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
+  });
 });
 
 describe('ServiceRegistry lifecycle: shutdown order and statuses', () => {
