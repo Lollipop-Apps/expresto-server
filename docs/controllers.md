@@ -10,6 +10,16 @@ full: true
 The stable v1 controller contract in expresto-server is a default export with a
 `route` string and a `handlers` array.
 
+## File Discovery
+
+The loader scans the `controllersPath` directory (non-recursive) and loads
+only files with the extensions `.js` and `.ts` as controller modules. Other
+JavaScript module extensions are **not** supported: `.mjs`, `.cjs`, `.mts`,
+and `.cts` files are skipped with a warning that names the file, so a
+controller that never mounts is visible in the logs instead of failing
+silently. Non-module files (JSON, source maps, docs) are skipped silently.
+Ship controllers as `.ts` under on-the-fly TS, or as compiled `.js`.
+
 ## Supported Controller Shape
 
 ```ts
@@ -261,4 +271,4 @@ security)` form, but that signature is not part of the documented v1 contract.
 For package consumers, the recommended and supported authoring format is the
 default export object shown above.
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-27_

@@ -1140,6 +1140,16 @@ _Last updated: 2026-12-23_
 The stable v1 controller contract in expresto-server is a default export with a
 `route` string and a `handlers` array.
 
+## File Discovery
+
+The loader scans the `controllersPath` directory (non-recursive) and loads
+only files with the extensions `.js` and `.ts` as controller modules. Other
+JavaScript module extensions are **not** supported: `.mjs`, `.cjs`, `.mts`,
+and `.cts` files are skipped with a warning that names the file, so a
+controller that never mounts is visible in the logs instead of failing
+silently. Non-module files (JSON, source maps, docs) are skipped silently.
+Ship controllers as `.ts` under on-the-fly TS, or as compiled `.js`.
+
 ## Supported Controller Shape
 
 ```ts
@@ -1391,7 +1401,7 @@ security)` form, but that signature is not part of the documented v1 contract.
 For package consumers, the recommended and supported authoring format is the
 default export object shown above.
 
-_Last updated: 2026-12-24_
+_Last updated: 2026-12-27_
 
 ---
 
@@ -2263,12 +2273,16 @@ Every lifecycle service carries a `ServiceStatus`:
 | Status     | Meaning                                                        |
 | ---------- | -------------------------------------------------------------- |
 | `starting` | registered, not yet confirmed ready (initial status)             |
-| `ready`    | the application marked the service usable via `setStatus()`      |
-| `failed`   | shutdown errored, or the app marked failure via `setStatus()`      |
+| `ready`    | the application or owning plugin marked the service usable via `setStatus()` |
+| `failed`   | shutdown errored, or the application or owning plugin marked failure via `setStatus()` |
 | `stopped`  | `shutdownAll()` finished the service successfully                |
 
 The application signals readiness with `setStatus(name, 'ready')`; the
-registry itself never infers readiness. Every actual status change emits
+registry itself never infers readiness. Services registered by a plugin via
+`ctx.registerService()` are marked by their owning plugin through
+`ctx.services.setStatus()` — scoped to own registrations, while
+`ctx.services.getStatus()` reads are global (see
+[Plugin System](./plugin-system.md)). Every actual status change emits
 `expresto-server.services.status.changed` (see the event catalog).
 `getStatus(name)` and `listStatuses()` expose the current state; plain
 `set()` entries report `undefined` and cannot be assigned a status.
@@ -2368,7 +2382,7 @@ applications usually do not need to call it from their own shutdown hooks.
 - Mark services `ready` only after initialization actually succeeded
 - Avoid storing request-scoped values in the registry
 
-_Last updated: 2026-12-23_
+_Last updated: 2026-12-27_
 
 ---
 
@@ -3058,7 +3072,7 @@ Plugins can currently:
 - receive plugin-specific `options`
 - register lifecycle hooks
 - subscribe to and emit EventBus events
-- register services
+- register services and mark their lifecycle status
 - register controllers through the documented simple controller contract
 - return an optional cleanup function used during startup rollback (either
   the function directly or `{ cleanup: fn }` from `setup`)
@@ -3173,7 +3187,7 @@ Supported plugin context members:
 - `config`
 - `logger`
 - `eventBus.on/off/emit/emitAsync`
-- `services.get/has/list`
+- `services.get/has/list/getStatus/setStatus`
 - `hooks.on/off`
 - `registerService(name, instance, options?)`
 - `registerController(controller)`
@@ -3196,6 +3210,49 @@ rethrown. Note that this validation runs after the `STARTUP` hooks have
 already fired: resources a plugin opens inside a `STARTUP` hook are outside
 the rollback scope and must be released by the plugin's own cleanup. See
 [Service Registry](./service-registry.md) for the resolution rules.
+
+### Marking service status
+
+`registerService()` tracks what a plugin registered. On top of the lookup
+helpers, the service view therefore offers:
+
+- `getStatus(name)` — the current `ServiceStatus` of any lifecycle service,
+  or `undefined` for plain `set()` entries and unknown names. Reads are
+  global; statuses are visible on `/__services` anyway.
+- `setStatus(name, status)` — assign a lifecycle status to a service this
+  plugin registered via `registerService()`. Writes are scoped to own
+  registrations. Touching another plugin's or the application's service
+  throws `Service '<name>' is not registered by plugin '<plugin>'.` and
+  leaves that service untouched; unknown or already-removed names throw the
+  registry's `Service '<name>' not found.`
+
+Validation, no-op semantics (assigning the current status does nothing), and
+the `expresto-server.services.status.changed` event stay in
+`ServiceRegistry.setStatus()` — see
+[Service Registry](./service-registry.md).
+
+```ts
+export default async function dbPlugin(ctx: ExprestoPluginContext) {
+  const pool = createPool(ctx.options);
+  ctx.registerService('db:reporting', pool, { dependsOn: ['configStore'] });
+  await pool.warmUp();
+  ctx.services.setStatus('db:reporting', 'ready');
+  return () => pool.close();
+}
+```
+
+`setStatus()` may be called during setup, from a `STARTUP` hook, and at any
+later time — for example when a background reconnect fails and the plugin
+marks the service `failed`. The full `ServiceStatus` vocabulary is accepted;
+by convention plugins use `ready` and `failed` as the primary markers,
+`starting` when they restart a service, and leave `stopped` to
+`shutdownAll()`.
+
+The scope check is a contract guardrail on the plugin context, not a
+sandbox: plugin code that obtains the raw `ServiceRegistry` through another
+surface (hook callbacks receive the full hook context with `services`) can
+still write foreign statuses. Do not do it; the framework only enforces
+ownership through `ctx.services`.
 
 ## Load Order and Startup Rules
 
@@ -3232,7 +3289,7 @@ See also:
 - [Public API](./public-api.md)
 - [Versioning Policy](./versioning-policy.md)
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-27_
 
 ---
 

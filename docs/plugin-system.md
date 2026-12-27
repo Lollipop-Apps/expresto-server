@@ -22,7 +22,7 @@ Plugins can currently:
 - receive plugin-specific `options`
 - register lifecycle hooks
 - subscribe to and emit EventBus events
-- register services
+- register services and mark their lifecycle status
 - register controllers through the documented simple controller contract
 - return an optional cleanup function used during startup rollback (either
   the function directly or `{ cleanup: fn }` from `setup`)
@@ -137,7 +137,7 @@ Supported plugin context members:
 - `config`
 - `logger`
 - `eventBus.on/off/emit/emitAsync`
-- `services.get/has/list`
+- `services.get/has/list/getStatus/setStatus`
 - `hooks.on/off`
 - `registerService(name, instance, options?)`
 - `registerController(controller)`
@@ -160,6 +160,49 @@ rethrown. Note that this validation runs after the `STARTUP` hooks have
 already fired: resources a plugin opens inside a `STARTUP` hook are outside
 the rollback scope and must be released by the plugin's own cleanup. See
 [Service Registry](./service-registry.md) for the resolution rules.
+
+### Marking service status
+
+`registerService()` tracks what a plugin registered. On top of the lookup
+helpers, the service view therefore offers:
+
+- `getStatus(name)` — the current `ServiceStatus` of any lifecycle service,
+  or `undefined` for plain `set()` entries and unknown names. Reads are
+  global; statuses are visible on `/__services` anyway.
+- `setStatus(name, status)` — assign a lifecycle status to a service this
+  plugin registered via `registerService()`. Writes are scoped to own
+  registrations. Touching another plugin's or the application's service
+  throws `Service '<name>' is not registered by plugin '<plugin>'.` and
+  leaves that service untouched; unknown or already-removed names throw the
+  registry's `Service '<name>' not found.`
+
+Validation, no-op semantics (assigning the current status does nothing), and
+the `expresto-server.services.status.changed` event stay in
+`ServiceRegistry.setStatus()` — see
+[Service Registry](./service-registry.md).
+
+```ts
+export default async function dbPlugin(ctx: ExprestoPluginContext) {
+  const pool = createPool(ctx.options);
+  ctx.registerService('db:reporting', pool, { dependsOn: ['configStore'] });
+  await pool.warmUp();
+  ctx.services.setStatus('db:reporting', 'ready');
+  return () => pool.close();
+}
+```
+
+`setStatus()` may be called during setup, from a `STARTUP` hook, and at any
+later time — for example when a background reconnect fails and the plugin
+marks the service `failed`. The full `ServiceStatus` vocabulary is accepted;
+by convention plugins use `ready` and `failed` as the primary markers,
+`starting` when they restart a service, and leave `stopped` to
+`shutdownAll()`.
+
+The scope check is a contract guardrail on the plugin context, not a
+sandbox: plugin code that obtains the raw `ServiceRegistry` through another
+surface (hook callbacks receive the full hook context with `services`) can
+still write foreign statuses. Do not do it; the framework only enforces
+ownership through `ctx.services`.
 
 ## Load Order and Startup Rules
 
@@ -196,4 +239,4 @@ See also:
 - [Public API](./public-api.md)
 - [Versioning Policy](./versioning-policy.md)
 
-_Last updated: 2026-12-25_
+_Last updated: 2026-12-27_

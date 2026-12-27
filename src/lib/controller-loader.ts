@@ -9,6 +9,14 @@ import { RouteRegistry } from './routing/route-registry';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'delete' | 'patch' | 'options';
 
+/**
+ * Extensions that look like JavaScript modules but are never loaded by the
+ * file-based controller discovery (supported: `.js` and `.ts`). Skipping them
+ * silently made authors debug "controller not mounted" forever, so they now
+ * get an explicit warning (EXPSTO-RP2 Randbefund B). See docs/controllers.md.
+ */
+const IGNORED_JS_MODULE_EXTENSIONS = ['.mjs', '.cjs', '.mts', '.cts'];
+
 export type ControllerRouteInfo = {
   method: HttpMethod;
   path: string; // relative handler.path (ohne controller.route)
@@ -61,6 +69,20 @@ export class ControllerLoader {
 
   private isControllerModuleFile(file: string): boolean {
     return ['.js', '.ts'].includes(path.extname(file));
+  }
+
+  /**
+   * Warns about JS-module-looking files the discovery skips on purpose, so a
+   * `.mjs` controller fails loudly instead of silently never mounting.
+   */
+  private warnOnIgnoredModule(file: string): void {
+    if (!IGNORED_JS_MODULE_EXTENSIONS.includes(path.extname(file))) {
+      return;
+    }
+    this.logger.app.warn(
+      `Ignoring controller candidate '${file}': only '.js' and '.ts' files are loaded ` +
+        `from controllersPath; rename the file or register its routes explicitly.`
+    );
   }
 
   private isAdvancedController(mod: ControllerModule): mod is AdvancedController {
@@ -212,6 +234,7 @@ export class ControllerLoader {
 
       for (const file of files) {
         if (!this.isControllerModuleFile(file)) {
+          this.warnOnIgnoredModule(file);
           continue;
         }
 
