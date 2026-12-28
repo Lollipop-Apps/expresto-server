@@ -174,7 +174,11 @@ helpers, the service view therefore offers:
   registrations. Touching another plugin's or the application's service
   throws `Service '<name>' is not registered by plugin '<plugin>'.` and
   leaves that service untouched; unknown or already-removed names throw the
-  registry's `Service '<name>' not found.`
+  registry's `Service '<name>' not found.` The scope check compares name
+  *and* instance identity, so a service you removed that was since
+  re-registered under the same name by someone else also throws the
+  wrapper's `not registered by plugin` error instead of the registry's
+  `not found.` — fail-closed, the foreign instance is never touched.
 
 Validation, no-op semantics (assigning the current status does nothing), and
 the `expresto-server.services.status.changed` event stay in
@@ -197,6 +201,16 @@ marks the service `failed`. The full `ServiceStatus` vocabulary is accepted;
 by convention plugins use `ready` and `failed` as the primary markers,
 `starting` when they restart a service, and leave `stopped` to
 `shutdownAll()`.
+
+Status and readiness are two axes that together form the contract.
+`setStatus()` drives the status surface — `getStatus()`, `/__services`, and
+the `status.changed` event — while the `/__health` readiness verdict (and
+its 503 path) is driven by `health()`: for services that expose `health()`,
+only the probe's `ok` counts and the status merely shows up as
+`dependencies.status`; only services without `health()` derive `ok` from
+the status. Marking such a probed service `failed` therefore does not by
+itself turn `/__health` red as long as its `health()` keeps reporting `ok` —
+see [Service Registry](./service-registry.md).
 
 The scope check is a contract guardrail on the plugin context, not a
 sandbox: plugin code that obtains the raw `ServiceRegistry` through another
@@ -239,4 +253,4 @@ See also:
 - [Public API](./public-api.md)
 - [Versioning Policy](./versioning-policy.md)
 
-_Last updated: 2026-12-27_
+_Last updated: 2026-12-28_

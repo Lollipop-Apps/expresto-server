@@ -153,6 +153,16 @@ class CacheService {
 `detail` strings are authored by service owners and must never contain
 secrets.
 
+Readiness and status are two axes that together form the contract. For
+services *with* a `health()` method, the `/__health` readiness verdict (and
+the 503 path) is driven solely by the probe's `ok`; the tracked status only
+appears for display, as `dependencies.status` in `/__health` and in
+`/__services`. Services *without* `health()` derive `ok` from the status
+instead (`ok` unless `failed`). `health()` is thus authoritative for
+readiness, while `setStatus()` drives status, visualization, and the
+`status.changed` event: marking a probed service `failed` does not turn
+`/__health` red as long as its `health()` keeps reporting `ok`.
+
 ### Health contributors (`addHealthContributor()`)
 
 Components that are not lifecycle services (or that you simply do not want
@@ -225,4 +235,4 @@ applications usually do not need to call it from their own shutdown hooks.
 - Mark services `ready` only after initialization actually succeeded
 - Avoid storing request-scoped values in the registry
 
-_Last updated: 2026-12-27_
+_Last updated: 2026-12-28_
